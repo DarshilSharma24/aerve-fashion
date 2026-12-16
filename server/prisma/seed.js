@@ -54,6 +54,50 @@ const seedCoupons = [
   },
 ]
 
+const COLOR_CODES = {
+  'Obsidian Black': 'OBSBLA',
+  'Sky Blue': 'SKYBLU',
+  'Midnight Navy': 'MDTNVY',
+}
+
+const SIZE_STOCK_MAP = {
+  S: 8,
+  M: 12,
+  L: 10,
+  XL: 6,
+}
+
+const seedProducts = [
+  {
+    id: 'aerve-karma-heavyweight-hoodie',
+    skuPrefix: 'ARV-KRMH',
+    name: 'AERVÈ Karma Heavyweight Hoodie',
+    category: 'Hoodies',
+    brand: 'AERVÈ Originals',
+    price: 2999,
+    originalPrice: 3699,
+    badge: 'DROP 01',
+    isNew: true,
+    isOriginal: true,
+    sizes: ['S', 'M', 'L', 'XL'],
+    colors: ['Obsidian Black', 'Sky Blue', 'Midnight Navy'],
+    image: '/products/aerve-hoodie-01/front-black.jpg',
+    gallery: [
+      '/products/aerve-hoodie-01/front-black.jpg',
+      '/products/aerve-hoodie-01/back-black.jpg',
+      '/products/aerve-hoodie-01/default.jpg',
+      '/products/aerve-hoodie-01/back-sky.jpg',
+      '/products/aerve-hoodie-01/front-navy.jpg',
+      '/products/aerve-hoodie-01/back-navy.jpg',
+    ],
+    description:
+      'Engineered from 460 GSM heavyweight brushed French terry cotton with a boxy drop-shoulder silhouette. Features the signature AERVÈ "कर्म KARO कांड NAHI!" chest emblem and bold back typographic print, finished with a double-lined hood and structured rib-knit cuffs.',
+    fabric: '460 GSM 100% Combed Ring-Spun French Terry Cotton',
+    fit: 'Boxy Oversized Drop-Shoulder Fit',
+    care: 'Cold gentle machine wash inside-out. Do not iron directly on print. Line dry in shade.',
+  },
+]
+
 async function seed() {
   console.log('Cleaning legacy sample and third-party brand products...')
 
@@ -71,7 +115,68 @@ async function seed() {
     },
   })
 
-  console.log(`Removed ${deleted.count} sample/third-party product(s). Catalog ready for AERVÈ Originals.`)
+  console.log(`Removed ${deleted.count} sample/third-party product(s). Seeding AERVÈ Originals catalog...`)
+
+  for (const item of seedProducts) {
+    const { skuPrefix, sizes, colors, gallery, ...productFields } = item
+    const totalInitialStock = colors.length * sizes.reduce((sum, s) => sum + (SIZE_STOCK_MAP[s] ?? 8), 0)
+
+    const productData = {
+      ...productFields,
+      sizes: JSON.stringify(sizes),
+      colors: JSON.stringify(colors),
+      gallery: JSON.stringify(gallery),
+      stock: totalInitialStock,
+      inStock: totalInitialStock > 0,
+    }
+
+    await prisma.product.upsert({
+      where: { id: item.id },
+      update: productData,
+      create: productData,
+    })
+
+    for (const color of colors) {
+      const colorCode = COLOR_CODES[color] || color.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase()
+      for (const size of sizes) {
+        const sku = `${skuPrefix}-${colorCode}-${size}`
+        const stock = SIZE_STOCK_MAP[size] ?? 8
+        await prisma.productVariant.upsert({
+          where: { sku },
+          update: {
+            productId: item.id,
+            size,
+            color,
+            stock,
+            priceOverride: null,
+            isActive: true,
+          },
+          create: {
+            productId: item.id,
+            sku,
+            size,
+            color,
+            stock,
+            priceOverride: null,
+            isActive: true,
+          },
+        })
+      }
+    }
+
+    const activeVariants = await prisma.productVariant.findMany({
+      where: { productId: item.id, isActive: true },
+      select: { stock: true },
+    })
+    const syncedStock = activeVariants.reduce((sum, v) => sum + Math.max(0, v.stock), 0)
+
+    await prisma.product.update({
+      where: { id: item.id },
+      data: { stock: syncedStock, inStock: syncedStock > 0 },
+    })
+
+    console.log(`Upserted product "${item.name}" with ${activeVariants.length} variants (total stock: ${syncedStock}).`)
+  }
 
   console.log(`Seeding ${seedCoupons.length} AERVÈ coupons...`)
   for (const coupon of seedCoupons) {
