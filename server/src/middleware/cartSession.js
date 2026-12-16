@@ -1,6 +1,12 @@
 import crypto from 'crypto'
 import { prisma } from '../lib/prisma.js'
-import { extractTokenFromRequest, verifyToken } from '../utils/jwt.js'
+import {
+  clearAuthCookie,
+  extractTokenFromRequest,
+  isSessionIdleExpired,
+  refreshRollingAuth,
+  verifyToken,
+} from '../utils/jwt.js'
 import { formatSafeUser } from '../utils/userMapper.js'
 
 const CART_COOKIE_NAME = process.env.CART_COOKIE_NAME || 'aerve_cart_sid'
@@ -39,17 +45,30 @@ export async function resolveCartOwner(req, res, next) {
     if (token) {
       try {
         const decoded = verifyToken(token)
-        const user = await prisma.user.findUnique({
+        let user = await prisma.user.findUnique({
           where: { id: decoded.sub },
           include: { _count: { select: { addresses: true } } },
         })
         if (user) {
-          req.user = formatSafeUser(user, { addressesCount: user._count.addresses })
-          req.guestSessionId = getGuestSessionId(req)
-          return next()
+          if (isSessionIdleExpired(user.lastActiveAt)) {
+            clearAuthCookie(res)
+          } else {
+            const now = new Date()
+            if (!user.lastActiveAt || now.getTime() - new Date(user.lastActiveAt).getTime() >= 5 * 60 * 1000) {
+              await prisma.user.update({
+                where: { id: user.id },
+                data: { lastActiveAt: now },
+              })
+              user = { ...user, lastActiveAt: now }
+            }
+            refreshRollingAuth(res, user, { tokenIssuedAtSec: decoded.iat })
+            req.user = formatSafeUser(user, { addressesCount: user._count.addresses })
+            req.guestSessionId = getGuestSessionId(req)
+            return next()
+          }
         }
       } catch {
-        // Fall through to guest session if token is invalid/expired on public cart endpoints
+        clearAuthCookie(res)
       }
     }
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { LogOut, Mail, MapPin, Phone, Shield, X, Loader2 } from 'lucide-react'
+import { Clock, LogOut, Mail, MapPin, Phone, Shield, X, Loader2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
@@ -11,6 +11,7 @@ export function AuthModal() {
     user,
     addresses,
     loading,
+    sessionExpiredNotice,
     login,
     register,
     logout,
@@ -180,6 +181,10 @@ export function AuthModal() {
                       </span>
                     </div>
                   )}
+                  <div className="px-4 py-3 flex items-center gap-3 text-[#A5A5A5]">
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                    <span>15-day rolling member session active</span>
+                  </div>
                 </div>
 
                 <div className="mt-6 grid grid-cols-2 gap-3">
@@ -216,6 +221,12 @@ export function AuthModal() {
             ) : (
               /* Login / Register Tabs */
               <div className="mt-5">
+                {sessionExpiredNotice && (
+                  <div className="mb-4 px-3.5 py-2.5 bg-[#151515] border border-white/[0.16] text-xs text-[#D4D4D4]">
+                    Your 15-day AERVÈ session expired after inactivity. Sign in again to continue.
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 border border-white/[0.14] bg-[#050505] p-1">
                   <button
                     type="button"

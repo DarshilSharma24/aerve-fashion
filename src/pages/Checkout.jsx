@@ -136,14 +136,14 @@ export function Checkout() {
                 {!user ? (
                   <div className="mt-4">
                     <p className="text-sm text-[#A5A5A5]">
-                      Sign in to select your delivery address and place your order.
+                      Sign in with your AERVÈ Member account to use your saved delivery address and place your order.
                     </p>
                     <button
                       type="button"
                       onClick={() => openAuthModal('login')}
                       className="mt-4 px-5 py-2.5 bg-white text-[#050505] text-xs font-semibold uppercase tracking-[0.16em]"
                     >
-                      Sign In
+                      Member Sign In
                     </button>
                   </div>
                 ) : primaryAddress ? (

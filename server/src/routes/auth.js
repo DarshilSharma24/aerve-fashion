@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import { prisma } from '../lib/prisma.js'
-import { clearAuthCookie, setAuthCookie, signToken } from '../utils/jwt.js'
+import { clearAuthCookie, refreshRollingAuth, setAuthCookie, signToken } from '../utils/jwt.js'
 import { formatSafeUser } from '../utils/userMapper.js'
 import { protect } from '../middleware/auth.js'
 import { mergeGuestCartIntoUser } from '../middleware/cartSession.js'
@@ -79,6 +79,7 @@ router.post('/register', async (req, res, next) => {
         preferredSize: normalizedPreferredSize,
         passwordHash,
         role: 'USER',
+        lastActiveAt: new Date(),
       },
     })
 
@@ -124,12 +125,18 @@ router.post('/login', async (req, res, next) => {
       throw new AppError('Invalid email or password.', 401)
     }
 
-    const token = signToken(user)
+    const refreshedUser = await prisma.user.update({
+      where: { id: user.id },
+      data: { lastActiveAt: new Date() },
+      include: { _count: { select: { addresses: true } } },
+    })
+
+    const token = signToken(refreshedUser)
     setAuthCookie(res, token)
-    await mergeGuestCartIntoUser(req, res, user.id)
+    await mergeGuestCartIntoUser(req, res, refreshedUser.id)
 
     res.json({
-      user: formatSafeUser(user, { addressesCount: user._count.addresses }),
+      user: formatSafeUser(refreshedUser, { addressesCount: refreshedUser._count.addresses }),
       token,
     })
   } catch (error) {
@@ -148,10 +155,31 @@ router.post('/logout', (_req, res) => {
 
 /**
  * GET /api/auth/me
- * Protected route returning the authenticated user's profile without passwordHash.
+ * Protected route returning the authenticated user's profile (and sliding token).
  */
 router.get('/me', protect, (req, res) => {
-  res.json({ user: req.user })
+  const token =
+    req.refreshedToken ||
+    refreshRollingAuth(res, req.user, { forceToken: true })
+  res.json({
+    user: req.user,
+    token,
+    sessionExpiresAt: req.user.sessionExpiresAt,
+  })
+})
+
+/**
+ * POST /api/auth/heartbeat
+ * Slides the user's 15-day inactivity window while actively browsing.
+ */
+router.post('/heartbeat', protect, (req, res) => {
+  const token = req.refreshedToken || null
+  res.json({
+    active: true,
+    lastActiveAt: req.user.lastActiveAt,
+    sessionExpiresAt: req.user.sessionExpiresAt,
+    ...(token ? { token } : {}),
+  })
 })
 
 export default router

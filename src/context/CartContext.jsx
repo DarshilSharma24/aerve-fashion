@@ -17,7 +17,7 @@ const EMPTY_CART = {
 }
 
 export function CartProvider({ children }) {
-  const { isAuthenticated, hasCompletedCustomerInfo, authFetch } = useAuth()
+  const { isAuthenticated, hasCompletedCustomerInfo, ensureActiveSession, authFetch } = useAuth()
   const navigate = useNavigate()
 
   const [items, setItems] = useState([])
@@ -177,7 +177,7 @@ export function CartProvider({ children }) {
         intent,
       }
 
-      if (!hasCompletedCustomerInfo) {
+      if (!ensureActiveSession() || !hasCompletedCustomerInfo) {
         setPendingAction(actionPayload)
         setGateModalOpen(true)
         return { gated: true }
@@ -187,11 +187,16 @@ export function CartProvider({ children }) {
         await executeAddToCart(actionPayload)
         return { gated: false }
       } catch (err) {
+        if (/session|sign in|authentication/i.test(err.message || '')) {
+          setPendingAction(actionPayload)
+          setGateModalOpen(true)
+          return { gated: true }
+        }
         triggerToast(err.message)
         return { gated: false, error: err.message }
       }
     },
-    [hasCompletedCustomerInfo, executeAddToCart, triggerToast]
+    [ensureActiveSession, hasCompletedCustomerInfo, executeAddToCart, triggerToast]
   )
 
   const resumePendingAction = useCallback(

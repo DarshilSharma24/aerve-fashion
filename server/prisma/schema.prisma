@@ -67,6 +67,7 @@ model User {
   preferredSize     String?
   passwordHash      String
   role              String             @default("USER")
+  lastActiveAt      DateTime           @default(now())
   addresses         Address[]
   cart              Cart?
   orders            Order[]

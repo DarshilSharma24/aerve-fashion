@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Loader2, MapPin, ShieldCheck, ShoppingBag, User, X, Zap } from 'lucide-react'
+import { Clock, Loader2, Lock, MapPin, ShieldCheck, ShoppingBag, User, X, Zap } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useCart } from '../context/CartContext'
 import { formatINR } from '../data/products'
@@ -8,7 +8,15 @@ import { formatINR } from '../data/products'
 const PREFERRED_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL']
 
 export function CustomerInfoGateModal() {
-  const { user, isAuthenticated, login, register, saveAddress } = useAuth()
+  const {
+    user,
+    isAuthenticated,
+    sessionExpiredNotice,
+    clearSessionExpiredNotice,
+    login,
+    register,
+    saveAddress,
+  } = useAuth()
   const { pendingAction, gateModalOpen, closeGateModal, resumePendingAction } = useCart()
 
   // 'register' | 'login' | 'address_only'
@@ -44,9 +52,9 @@ export function CustomerInfoGateModal() {
         preferredSize: user?.preferredSize || prev.preferredSize,
       }))
     } else {
-      setMode('register')
+      setMode(sessionExpiredNotice ? 'login' : 'register')
     }
-  }, [gateModalOpen, isAuthenticated, user])
+  }, [gateModalOpen, isAuthenticated, sessionExpiredNotice, user])
 
   const updateField = (field) => (e) => {
     setForm((prev) => ({ ...prev, [field]: e.target.value }))
@@ -218,8 +226,8 @@ export function CustomerInfoGateModal() {
                 )}
                 <span className="text-[11px] uppercase tracking-[0.22em] text-white font-medium">
                   {mode === 'address_only'
-                    ? 'Complete Delivery Details'
-                    : 'Customer Info & Quick Access'}
+                    ? 'AERVÈ Delivery Profile'
+                    : 'AERVÈ Member Access'}
                 </span>
               </div>
               <button
@@ -233,6 +241,22 @@ export function CustomerInfoGateModal() {
             </div>
 
             <div className="p-5 sm:p-7">
+              {sessionExpiredNotice && !isAuthenticated && (
+                <div className="mb-4 px-3.5 py-2.5 bg-[#151515] border border-white/[0.16] flex items-start gap-2.5 text-xs text-[#D4D4D4]">
+                  <Clock className="w-4 h-4 text-white shrink-0 mt-0.5" />
+                  <span>
+                    Your 15-day AERVÈ session expired after inactivity. Sign in again to confirm your delivery details and resume your selection.
+                  </span>
+                </div>
+              )}
+
+              {!isAuthenticated && (
+                <p className="mb-4 text-xs text-[#A5A5A5] leading-relaxed">
+                  {pendingAction.intent === 'BUY_NOW'
+                    ? 'Sign in or create an AERVÈ Member account to continue straight to checkout with your selected piece.'
+                    : 'Sign in or create an AERVÈ Member account to reserve this piece in your bag.'}
+                </p>
+              )}
               {/* Pending Garment Preview Strip */}
               <div className="flex items-center gap-3.5 p-3 bg-[#151515] border border-white/[0.1]">
                 <img
@@ -277,13 +301,14 @@ export function CustomerInfoGateModal() {
                         : 'text-[#A5A5A5] hover:text-white'
                     }`}
                   >
-                    New Customer
+                    Create Account
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setMode('login')
                       setError('')
+                      clearSessionExpiredNotice()
                     }}
                     className={`py-2 text-[10px] sm:text-[11px] uppercase tracking-[0.16em] transition-colors ${
                       mode === 'login'
@@ -291,7 +316,7 @@ export function CustomerInfoGateModal() {
                         : 'text-[#A5A5A5] hover:text-white'
                     }`}
                   >
-                    Existing Member Sign In
+                    Member Sign In
                   </button>
                 </div>
               )}
@@ -342,6 +367,10 @@ export function CustomerInfoGateModal() {
                         : 'Sign In & Add to Bag'}
                     </span>
                   </button>
+                  <p className="flex items-center justify-center gap-1.5 text-[10px] text-[#7e7e7e]">
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Your session &amp; saved address remain active for 15 days of activity.</span>
+                  </p>
                 </form>
               ) : (
                 <form
@@ -530,7 +559,7 @@ export function CustomerInfoGateModal() {
 
                   <p className="flex items-center justify-center gap-1.5 text-[10px] text-[#7e7e7e]">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Saved securely to your AERVÈ profile for seamless future orders.</span>
+                    <span>Saved securely to your AERVÈ Member profile for 15 days of uninterrupted shopping.</span>
                   </p>
                 </form>
               )}

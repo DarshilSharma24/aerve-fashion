@@ -13,6 +13,7 @@ import {
   ensurePendingFulfillment,
   getQikinkOrderStatus,
 } from '../services/qikinkService.js'
+import { sendOrderNotificationEmails } from '../services/emailService.js'
 
 const router = Router()
 
@@ -312,12 +313,34 @@ router.post('/', async (req, res, next) => {
       parsedShippingAddress = null
     }
 
+    // 7. Trigger non-blocking AERVÈ Order Alert Emails to admin recipients.
+    // Bounded wait logs delivery quickly without ever delaying or failing checkout.
+    const emailNoticePromise = sendOrderNotificationEmails({
+      order: createdOrder,
+      customer: req.user,
+      shippingAddress: parsedShippingAddress,
+      fulfillment: syncedFulfillment,
+    }).catch((err) => {
+      console.error('[Email] Unhandled alert promise error:', err?.message || err)
+      return { sent: false, skipped: false, error: err?.message || 'Email error' }
+    })
+
+    const emailAlertResult = await Promise.race([
+      emailNoticePromise,
+      new Promise((resolve) =>
+        setTimeout(() => resolve({ sent: false, queued: true }), 1500)
+      ),
+    ])
+
     res.status(201).json({
       message: `Order ${createdOrder.orderNumber} placed successfully.`,
       order: {
         ...createdOrder,
         fulfillment: syncedFulfillment,
         shippingAddress: parsedShippingAddress,
+      },
+      notifications: {
+        adminEmailAlert: emailAlertResult,
       },
     })
   } catch (error) {
