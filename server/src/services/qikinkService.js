@@ -208,47 +208,49 @@ export async function ensurePendingFulfillment(orderId) {
  */
 export async function createQikinkOrder(orderId) {
   const config = getQikinkConfig()
-  const fulfillment = await ensurePendingFulfillment(orderId)
-
-  if (fulfillment.syncStatus === 'SYNCED' && fulfillment.qikinkOrderId) {
-    return fulfillment
-  }
-
-  const order = await prisma.order.findUnique({
-    where: { id: orderId },
-    include: {
-      user: {
-        select: { id: true, fullName: true, email: true, phone: true },
-      },
-      items: true,
-    },
-  })
-
-  if (!order) {
-    console.warn(`[Qikink] Order ${orderId} not found during fulfillment sync.`)
-    return fulfillment
-  }
-
-  const payload = mapOrderToQikinkPayload(order)
-
-  if (!config.isConfigured) {
-    const updated = await prisma.fulfillment.update({
-      where: { orderId },
-      data: {
-        mode: config.mode,
-        syncStatus: 'PENDING_SYNC',
-        lastSyncError:
-          'Qikink credentials not configured (set QIKINK_CLIENT_ID and QIKINK_CLIENT_SECRET on Render to enable automatic push).',
-        rawPayload: JSON.stringify(payload),
-      },
-    })
-    console.info(
-      `[Qikink] Order ${order.orderNumber} queued as PENDING_SYNC (credentials not configured, mode=${config.mode}).`
-    )
-    return updated
-  }
+  let fulfillment = null
 
   try {
+    fulfillment = await ensurePendingFulfillment(orderId)
+
+    if (fulfillment.syncStatus === 'SYNCED' && fulfillment.qikinkOrderId) {
+      return fulfillment
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        user: {
+          select: { id: true, fullName: true, email: true, phone: true },
+        },
+        items: true,
+      },
+    })
+
+    if (!order) {
+      console.warn(`[Qikink] Order ${orderId} not found during fulfillment sync.`)
+      return fulfillment
+    }
+
+    const payload = mapOrderToQikinkPayload(order)
+
+    if (!config.isConfigured) {
+      const updated = await prisma.fulfillment.update({
+        where: { orderId },
+        data: {
+          mode: config.mode,
+          syncStatus: 'PENDING_SYNC',
+          lastSyncError:
+            'Qikink credentials not configured (set QIKINK_CLIENT_ID and QIKINK_CLIENT_SECRET on Render to enable automatic push).',
+          rawPayload: JSON.stringify(payload),
+        },
+      })
+      console.info(
+        `[Qikink] Order ${order.orderNumber} queued as PENDING_SYNC (credentials not configured, mode=${config.mode}).`
+      )
+      return updated
+    }
+
     const { token } = await getAccessToken()
     const targetUrl = `${config.baseUrl}${config.ordersPath}`
 
@@ -330,18 +332,25 @@ export async function createQikinkOrder(orderId) {
     return updatedFulfillment
   } catch (error) {
     const errMessage = error?.message || 'Unexpected error communicating with Qikink API.'
-    console.error(`[Qikink] Order push failed safely for ${order.orderNumber}:`, errMessage)
+    console.error(`[Qikink] Order push failed safely for ${orderId}:`, errMessage)
 
-    return prisma.fulfillment.update({
-      where: { orderId },
-      data: {
-        mode: config.mode,
-        syncStatus: 'SYNC_FAILED',
-        lastSyncError: errMessage.slice(0, 500),
-        lastSyncedAt: new Date(),
-        rawPayload: JSON.stringify(payload),
-      },
-    })
+    if (fulfillment) {
+      try {
+        return await prisma.fulfillment.update({
+          where: { orderId },
+          data: {
+            mode: config.mode,
+            syncStatus: 'SYNC_FAILED',
+            lastSyncError: errMessage.slice(0, 500),
+            lastSyncedAt: new Date(),
+          },
+        })
+      } catch (dbErr) {
+        console.error('[Qikink] Unable to persist SYNC_FAILED state:', dbErr?.message)
+      }
+    }
+
+    return fulfillment
   }
 }
 

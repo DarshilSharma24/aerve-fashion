@@ -8,6 +8,26 @@ export function getEffectiveUnitPrice(product, variant) {
   return variant?.priceOverride ?? product.price
 }
 
+export function calculateOrderTotals({ subtotal, discountAmount = 0 }) {
+  const safeSubtotal = Math.max(0, Math.round(Number(subtotal) || 0))
+  const safeDiscount = Math.max(0, Math.min(Math.round(Number(discountAmount) || 0), safeSubtotal))
+  const discountedSubtotal = Math.max(0, safeSubtotal - safeDiscount)
+  const shippingFee =
+    discountedSubtotal > 0 && discountedSubtotal < FREE_SHIPPING_THRESHOLD
+      ? STANDARD_SHIPPING_FEE
+      : 0
+  const payableTotal = discountedSubtotal + shippingFee
+  const gstIncludedAmount = Math.round(payableTotal - payableTotal / 1.12)
+
+  return {
+    subtotal: safeSubtotal,
+    discountAmount: safeDiscount,
+    shippingFee,
+    gstIncludedAmount,
+    payableTotal,
+  }
+}
+
 /**
  * Validates a Coupon against current server-calculated subtotal, expiration,
  * global usageLimit, and perUserLimit, and returns the exact discountAmount.
@@ -174,21 +194,15 @@ export async function computeCartPricing({
     }
   }
 
-  const discountedSubtotal = Math.max(0, subtotal - discountAmount)
-  const shippingFee =
-    discountedSubtotal > 0 && discountedSubtotal < FREE_SHIPPING_THRESHOLD
-      ? STANDARD_SHIPPING_FEE
-      : 0
-  const payableTotal = discountedSubtotal + shippingFee
-  const gstIncludedAmount = Math.round(payableTotal - payableTotal / 1.12)
+  const totals = calculateOrderTotals({ subtotal, discountAmount })
 
   return {
     items,
-    subtotal,
-    discountAmount,
-    shippingFee,
-    gstIncludedAmount,
-    payableTotal,
+    subtotal: totals.subtotal,
+    discountAmount: totals.discountAmount,
+    shippingFee: totals.shippingFee,
+    gstIncludedAmount: totals.gstIncludedAmount,
+    payableTotal: totals.payableTotal,
     totalCount,
     appliedCoupon,
     couponWarning,
