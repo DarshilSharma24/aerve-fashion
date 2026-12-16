@@ -8,6 +8,7 @@ import addressesRouter from './routes/addresses.js'
 import cartRouter from './routes/cart.js'
 import wishlistRouter from './routes/wishlist.js'
 import ordersRouter from './routes/orders.js'
+import webhooksRouter from './routes/webhooks.js'
 import { centralErrorHandler, notFoundHandler } from './middleware/errorHandler.js'
 
 const app = express()
@@ -45,7 +46,14 @@ app.use(
   })
 )
 
-app.use(express.json({ limit: '1mb' }))
+app.use(
+  express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf
+    },
+  })
+)
 app.use(cookieParser())
 
 app.get('/api/health', (_req, res) => {
@@ -58,6 +66,7 @@ app.use('/api/addresses', addressesRouter)
 app.use('/api/cart', cartRouter)
 app.use('/api/wishlist', wishlistRouter)
 app.use('/api/orders', ordersRouter)
+app.use('/api/webhooks', webhooksRouter)
 
 app.use(notFoundHandler)
 app.use(centralErrorHandler)

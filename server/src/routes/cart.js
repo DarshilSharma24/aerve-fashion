@@ -19,7 +19,7 @@ function getOwnerWhere(req) {
 
 async function fetchPopulatedCart(req, tx = prisma) {
   const where = getOwnerWhere(req)
-  return tx.cart.findUnique({
+  const cart = await tx.cart.findUnique({
     where,
     include: {
       appliedCoupon: true,
@@ -32,6 +32,20 @@ async function fetchPopulatedCart(req, tx = prisma) {
       },
     },
   })
+
+  if (cart && cart.items.some((row) => !row.variantId || !row.variant)) {
+    const legacyIds = cart.items
+      .filter((row) => !row.variantId || !row.variant)
+      .map((row) => row.id)
+
+    await tx.cartItem.deleteMany({
+      where: { id: { in: legacyIds } },
+    })
+
+    cart.items = cart.items.filter((row) => row.variantId && row.variant)
+  }
+
+  return cart
 }
 
 async function getOrCreateCart(req, tx = prisma) {
@@ -290,9 +304,9 @@ router.patch('/update/:itemId', async (req, res, next) => {
         )
       }
 
-      if (!targetVariant.isActive || targetVariant.stock < 1) {
+      if (!targetVariant || !targetVariant.isActive || targetVariant.stock < 1) {
         throw new AppError(
-          `${item.product.name} (${targetVariant.color} / ${targetVariant.size}) is out of stock.`,
+          `${item.product.name} (${targetVariant?.color || item.selectedColor} / ${targetVariant?.size || item.selectedSize}) is out of stock.`,
           409
         )
       }

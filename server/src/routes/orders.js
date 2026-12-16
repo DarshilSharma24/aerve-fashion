@@ -8,6 +8,11 @@ import {
   getEffectiveUnitPrice,
   validateAndCalculateCoupon,
 } from '../services/pricingService.js'
+import {
+  createQikinkOrder,
+  ensurePendingFulfillment,
+  getQikinkOrderStatus,
+} from '../services/qikinkService.js'
 
 const router = Router()
 
@@ -29,6 +34,7 @@ router.get('/', async (req, res, next) => {
       where: { userId: req.user.id },
       include: {
         items: true,
+        fulfillment: true,
       },
       orderBy: { createdAt: 'desc' },
     })
@@ -97,6 +103,13 @@ router.post('/', async (req, res, next) => {
       // 1. Atomic conditional stock deduction per SKU variant
       const touchedProductIds = new Set()
       for (const item of cart.items) {
+        if (!item.variantId || !item.variant) {
+          throw new AppError(
+            `Outdated cart item (${item.product?.name || 'Item'}). Please remove and re-add it to your bag.`,
+            400
+          )
+        }
+
         const deducted = await tx.productVariant.updateMany({
           where: {
             id: item.variantId,
@@ -260,12 +273,91 @@ router.post('/', async (req, res, next) => {
       return order
     })
 
+    // 6. Safely initialize and trigger Qikink fulfillment after transaction commit.
+    // Bounded wait prevents slow Qikink sandbox responses from delaying or failing checkout.
+    const initialFulfillment = await ensurePendingFulfillment(createdOrder.id)
+    const qikinkPushPromise = createQikinkOrder(createdOrder.id).catch((err) => {
+      console.error('[Qikink] Background order push error:', err)
+      return initialFulfillment
+    })
+
+    const syncedFulfillment = await Promise.race([
+      qikinkPushPromise,
+      new Promise((resolve) => setTimeout(() => resolve(initialFulfillment), 2000)),
+    ])
+
     res.status(201).json({
       message: `Order ${createdOrder.orderNumber} placed successfully.`,
       order: {
         ...createdOrder,
+        fulfillment: syncedFulfillment,
         shippingAddress: JSON.parse(createdOrder.shippingSnapshot),
       },
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+/**
+ * GET /api/orders/:id/tracking
+ * Returns fulfillment & AWB tracking status for an authenticated user's order.
+ * Pass ?refresh=true to poll live status from Qikink.
+ */
+router.get('/:id/tracking', async (req, res, next) => {
+  try {
+    const order = await prisma.order.findFirst({
+      where: {
+        id: req.params.id,
+        userId: req.user.id,
+      },
+      include: {
+        fulfillment: true,
+      },
+    })
+
+    if (!order) {
+      throw new AppError('Order not found.', 404)
+    }
+
+    const fulfillment =
+      req.query.refresh === 'true'
+        ? await getQikinkOrderStatus(order.id)
+        : order.fulfillment || (await ensurePendingFulfillment(order.id))
+
+    res.json({
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      orderStatus: order.status,
+      fulfillment,
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+/**
+ * POST /api/orders/:id/fulfill-retry
+ * Manually retries pushing a PENDING_SYNC or SYNC_FAILED order to Qikink.
+ */
+router.post('/:id/fulfill-retry', async (req, res, next) => {
+  try {
+    const order = await prisma.order.findFirst({
+      where: {
+        id: req.params.id,
+        userId: req.user.id,
+      },
+    })
+
+    if (!order) {
+      throw new AppError('Order not found.', 404)
+    }
+
+    const fulfillment = await createQikinkOrder(order.id)
+    res.json({
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      fulfillment,
     })
   } catch (error) {
     next(error)

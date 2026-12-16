@@ -99,6 +99,25 @@ const seedProducts = [
 ]
 
 async function seed() {
+  console.log('Cleaning stale legacy cart items...')
+
+  const deletedLegacyCartItems = await prisma.cartItem.deleteMany({
+    where: {
+      OR: [{ variantId: null }, { unitTitle: '' }, { unitPrice: { lte: 0 } }],
+    },
+  })
+
+  const deletedEmptyCarts = await prisma.cart.deleteMany({
+    where: {
+      items: { none: {} },
+      appliedCouponId: null,
+    },
+  })
+
+  console.log(
+    `Cleared ${deletedLegacyCartItems.count} stale cart item(s) and ${deletedEmptyCarts.count} empty cart(s).`
+  )
+
   console.log('Cleaning legacy sample and third-party brand products...')
 
   const deleted = await prisma.product.deleteMany({

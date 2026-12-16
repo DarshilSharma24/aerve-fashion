@@ -140,21 +140,21 @@ model Cart {
 }
 
 model CartItem {
-  id            String         @id @default(cuid())
+  id            String          @id @default(cuid())
   cartId        String
-  cart          Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  cart          Cart            @relation(fields: [cartId], references: [id], onDelete: Cascade)
   productId     String
-  product       Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
-  variantId     String
-  variant       ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
-  selectedSize  String
-  selectedColor String
-  unitPrice     Int
-  unitTitle     String
-  unitImage     String
-  quantity      Int            @default(1)
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  product       Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId     String?
+  variant       ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  selectedSize  String          @default("")
+  selectedColor String          @default("")
+  unitPrice     Int             @default(0)
+  unitTitle     String          @default("")
+  unitImage     String          @default("")
+  quantity      Int             @default(1)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
 
   @@unique([cartId, variantId])
   @@index([variantId])
@@ -179,8 +179,33 @@ model Order {
   paymentMethod    String             @default("COD_PREVIEW")
   items            OrderItem[]
   redemptions      CouponRedemption[]
+  fulfillment      Fulfillment?
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
+}
+
+model Fulfillment {
+  id                 String    @id @default(cuid())
+  orderId            String    @unique
+  order              Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider           String    @default("QIKINK")
+  mode               String    @default("sandbox")
+  syncStatus         String    @default("PENDING_SYNC")
+  qikinkOrderId      String?   @unique
+  qikinkOrderNumber  String?
+  fulfillmentStatus  String    @default("PENDING")
+  awbNumber          String?
+  courierName        String?
+  trackingUrl        String?
+  lastWebhookEventId String?
+  lastSyncError      String?
+  lastSyncedAt       DateTime?
+  rawPayload         String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([syncStatus])
+  @@index([awbNumber])
 }
 
 model OrderItem {

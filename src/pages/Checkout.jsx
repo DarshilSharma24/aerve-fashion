@@ -101,6 +101,19 @@ export function Checkout() {
               ))}
             </div>
 
+            {confirmedOrder.fulfillment && (
+              <div className="mt-4 p-3.5 bg-[#050505] border border-white/[0.1] flex flex-wrap items-center justify-between gap-2 text-left text-xs">
+                <span className="uppercase tracking-[0.16em] text-[#A5A5A5]">
+                  Fulfillment ({confirmedOrder.fulfillment.provider || 'QIKINK'})
+                </span>
+                <span className="font-mono text-white">
+                  {confirmedOrder.fulfillment.syncStatus === 'SYNCED'
+                    ? `Synced${confirmedOrder.fulfillment.awbNumber ? ` · AWB ${confirmedOrder.fulfillment.awbNumber}` : ''}`
+                    : 'Queued for Production Sync'}
+                </span>
+              </div>
+            )}
+
             <Link
               to="/shop"
               className="mt-7 inline-block px-8 py-3.5 bg-white text-[#050505] text-xs font-semibold uppercase tracking-[0.18em]"
