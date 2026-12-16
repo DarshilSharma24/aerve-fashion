@@ -1,64 +1,137 @@
 import { Router } from 'express'
 import { prisma } from '../lib/prisma.js'
-import { protect } from '../middleware/auth.js'
+import { resolveCartOwner } from '../middleware/cartSession.js'
 import { AppError } from '../middleware/errorHandler.js'
-import { formatProduct } from '../utils/productMapper.js'
+import {
+  computeCartPricing,
+  getEffectiveUnitPrice,
+  validateAndCalculateCoupon,
+} from '../services/pricingService.js'
 
 const router = Router()
 
-router.use(protect)
+router.use(resolveCartOwner)
 
-async function buildCartResponse(userId) {
-  const cart = await prisma.cart.findUnique({
-    where: { userId },
+function getOwnerWhere(req) {
+  if (req.user?.id) return { userId: req.user.id }
+  return { sessionId: req.guestSessionId }
+}
+
+async function fetchPopulatedCart(req, tx = prisma) {
+  const where = getOwnerWhere(req)
+  return tx.cart.findUnique({
+    where,
     include: {
+      appliedCoupon: true,
       items: {
-        include: { product: true },
+        include: {
+          product: true,
+          variant: true,
+        },
         orderBy: { createdAt: 'desc' },
       },
     },
   })
+}
 
-  if (!cart) {
-    return { items: [], subtotal: 0, totalCount: 0 }
+async function getOrCreateCart(req, tx = prisma) {
+  const where = getOwnerWhere(req)
+  if (where.userId) {
+    return tx.cart.upsert({
+      where: { userId: where.userId },
+      update: {},
+      create: { userId: where.userId },
+    })
+  }
+  return tx.cart.upsert({
+    where: { sessionId: where.sessionId },
+    update: {},
+    create: { sessionId: where.sessionId },
+  })
+}
+
+async function resolveVariantForAdd({ productId, variantId, selectedSize, selectedColor }, tx = prisma) {
+  if (variantId && typeof variantId === 'string') {
+    const variant = await tx.productVariant.findUnique({
+      where: { id: variantId },
+      include: { product: true },
+    })
+    if (!variant) {
+      throw new AppError('Selected product variant was not found.', 404)
+    }
+    if (productId && variant.productId !== productId) {
+      throw new AppError('Variant does not belong to the requested product.', 400)
+    }
+    return variant
   }
 
-  const items = cart.items.map((row) => {
-    const product = formatProduct(row.product)
-    return {
-      id: row.id,
-      productId: row.productId,
-      name: product.name,
-      title: product.name,
-      brand: product.brand,
-      category: product.category,
-      price: product.price,
-      originalPrice: product.originalPrice,
-      image: product.image,
-      sizes: product.sizes,
-      colors: product.colors,
-      stock: product.stock,
-      selectedSize: row.selectedSize,
-      selectedColor: row.selectedColor,
-      quantity: row.quantity,
-      lineTotal: product.price * row.quantity,
-    }
+  if (!productId || typeof productId !== 'string') {
+    throw new AppError('productId or variantId is required.', 400)
+  }
+
+  const product = await tx.product.findUnique({ where: { id: productId } })
+  if (!product) {
+    throw new AppError('Product not found.', 404)
+  }
+
+  const size = typeof selectedSize === 'string' ? selectedSize.trim() : ''
+  if (!size) {
+    throw new AppError('selectedSize is required.', 400)
+  }
+
+  let defaultColor = 'Obsidian Black'
+  try {
+    const colors = JSON.parse(product.colors || '[]')
+    if (Array.isArray(colors) && colors.length > 0) defaultColor = colors[0]
+  } catch {
+    // ignore parse error
+  }
+
+  const color =
+    typeof selectedColor === 'string' && selectedColor.trim()
+      ? selectedColor.trim()
+      : defaultColor
+
+  const variant = await tx.productVariant.findUnique({
+    where: {
+      productId_size_color: {
+        productId,
+        size,
+        color,
+      },
+    },
+    include: { product: true },
   })
 
-  const subtotal = items.reduce((sum, item) => sum + item.lineTotal, 0)
-  const totalCount = items.reduce((sum, item) => sum + item.quantity, 0)
+  if (!variant) {
+    throw new AppError(
+      `No active SKU variant found for ${product.name} (${color} / ${size}).`,
+      400
+    )
+  }
 
-  return { items, subtotal, totalCount }
+  return variant
+}
+
+function assertCartOwnership(cart, req) {
+  if (!cart) return false
+  if (req.user?.id && cart.userId === req.user.id) return true
+  if (req.guestSessionId && cart.sessionId === req.guestSessionId) return true
+  return false
 }
 
 /**
  * GET /api/cart
- * Returns logged-in user's cart populated with product title, price (INR), image, size, color, and subtotal.
+ * Returns server-populated cart items and pricing breakdown.
  */
 router.get('/', async (req, res, next) => {
   try {
-    const cart = await buildCartResponse(req.user.id)
-    res.json(cart)
+    const cart = await fetchPopulatedCart(req)
+    const payload = await computeCartPricing({
+      cart,
+      userId: req.user?.id || null,
+    })
+    res.json(payload)
   } catch (error) {
     next(error)
   }
@@ -66,103 +139,95 @@ router.get('/', async (req, res, next) => {
 
 /**
  * POST /api/cart/add
- * Validates size/color & stock availability, then adds or increments item in DB cart.
+ * Validates variantId / SKU stock and adds or increments item in DB cart.
  */
 router.post('/add', async (req, res, next) => {
   try {
-    const { productId, selectedSize, selectedColor, quantity = 1 } = req.body || {}
-
-    if (!productId || typeof productId !== 'string') {
-      throw new AppError('productId is required.', 400)
-    }
+    const { productId, variantId, selectedSize, selectedColor, quantity = 1 } = req.body || {}
 
     const parsedQty = Number(quantity)
     if (!Number.isInteger(parsedQty) || parsedQty < 1) {
       throw new AppError('Quantity must be a positive integer.', 400)
     }
 
-    const row = await prisma.product.findUnique({ where: { id: productId } })
-    if (!row) {
-      throw new AppError('Product not found.', 404)
-    }
-
-    const product = formatProduct(row)
-    if (!product.inStock || product.stock < 1) {
-      throw new AppError('This product is currently out of stock.', 400)
-    }
-
-    const size = typeof selectedSize === 'string' ? selectedSize.trim() : ''
-    if (!size) {
-      throw new AppError('selectedSize is required.', 400)
-    }
-
-    if (!product.sizes.includes(size)) {
-      throw new AppError(
-        `Invalid size "${size}". Available sizes: ${product.sizes.join(', ')}.`,
-        400
+    const addedVariant = await prisma.$transaction(async (tx) => {
+      const variant = await resolveVariantForAdd(
+        { productId, variantId, selectedSize, selectedColor },
+        tx
       )
-    }
 
-    const color =
-      typeof selectedColor === 'string' && selectedColor.trim()
-        ? selectedColor.trim()
-        : product.colors[0] || 'Obsidian Black'
+      if (!variant.isActive) {
+        throw new AppError(
+          `${variant.product.name} (${variant.color} / ${variant.size}) is currently unavailable.`,
+          400
+        )
+      }
 
-    if (product.colors.length > 0 && !product.colors.includes(color)) {
-      throw new AppError(
-        `Invalid color "${color}". Available colors: ${product.colors.join(', ')}.`,
-        400
-      )
-    }
+      if (variant.stock < 1) {
+        throw new AppError(
+          `${variant.product.name} (${variant.color} / ${variant.size}, SKU: ${variant.sku}) is out of stock.`,
+          409
+        )
+      }
 
-    await prisma.$transaction(async (tx) => {
-      const cart = await tx.cart.upsert({
-        where: { userId: req.user.id },
-        update: {},
-        create: { userId: req.user.id },
-      })
-
+      const cart = await getOrCreateCart(req, tx)
       const existingItem = await tx.cartItem.findUnique({
         where: {
-          cartId_productId_selectedSize_selectedColor: {
+          cartId_variantId: {
             cartId: cart.id,
-            productId: product.id,
-            selectedSize: size,
-            selectedColor: color,
+            variantId: variant.id,
           },
         },
       })
 
       const nextQty = (existingItem ? existingItem.quantity : 0) + parsedQty
-      if (nextQty > product.stock) {
+      if (nextQty > variant.stock) {
         throw new AppError(
-          `Only ${product.stock} unit(s) available in stock for ${product.name}.`,
-          400
+          `Only ${variant.stock} unit(s) left in stock for ${variant.product.name} (${variant.color} / ${variant.size}).`,
+          409
         )
       }
+
+      const unitPrice = getEffectiveUnitPrice(variant.product, variant)
 
       if (existingItem) {
         await tx.cartItem.update({
           where: { id: existingItem.id },
-          data: { quantity: nextQty },
+          data: {
+            quantity: nextQty,
+            unitPrice,
+            unitTitle: variant.product.name,
+            unitImage: variant.product.image,
+          },
         })
       } else {
         await tx.cartItem.create({
           data: {
             cartId: cart.id,
-            productId: product.id,
-            selectedSize: size,
-            selectedColor: color,
+            productId: variant.productId,
+            variantId: variant.id,
+            selectedSize: variant.size,
+            selectedColor: variant.color,
+            unitPrice,
+            unitTitle: variant.product.name,
+            unitImage: variant.product.image,
             quantity: parsedQty,
           },
         })
       }
+
+      return variant
     })
 
-    const cart = await buildCartResponse(req.user.id)
+    const cart = await fetchPopulatedCart(req)
+    const pricing = await computeCartPricing({
+      cart,
+      userId: req.user?.id || null,
+    })
+
     res.status(200).json({
-      message: `${product.name} (${size}) added to cart.`,
-      ...cart,
+      message: `${addedVariant.product.name} (${addedVariant.size}) added to cart.`,
+      ...pricing,
     })
   } catch (error) {
     next(error)
@@ -171,23 +236,21 @@ router.post('/add', async (req, res, next) => {
 
 /**
  * PATCH /api/cart/update/:itemId
- * Update quantity (deletes item if quantity <= 0) or change selectedSize.
+ * Update quantity (deletes if <= 0) or switch variantId / selectedSize / selectedColor.
  */
 router.patch('/update/:itemId', async (req, res, next) => {
   try {
     const { itemId } = req.params
-    const { quantity, selectedSize } = req.body || {}
+    const { quantity, variantId: newVariantId, selectedSize, selectedColor } = req.body || {}
 
     const item = await prisma.cartItem.findUnique({
       where: { id: itemId },
-      include: { cart: true, product: true },
+      include: { cart: true, product: true, variant: true },
     })
 
-    if (!item || item.cart.userId !== req.user.id) {
+    if (!item || !assertCartOwnership(item.cart, req)) {
       throw new AppError('Cart item not found.', 404)
     }
-
-    const product = formatProduct(item.product)
 
     if (quantity !== undefined) {
       const parsedQty = Number(quantity)
@@ -197,67 +260,97 @@ router.patch('/update/:itemId', async (req, res, next) => {
 
       if (parsedQty <= 0) {
         await prisma.cartItem.delete({ where: { id: item.id } })
-        const cart = await buildCartResponse(req.user.id)
-        return res.json(cart)
+        const updatedCart = await fetchPopulatedCart(req)
+        const pricing = await computeCartPricing({
+          cart: updatedCart,
+          userId: req.user?.id || null,
+        })
+        return res.json(pricing)
       }
-
-      if (parsedQty > product.stock) {
-        throw new AppError(`Only ${product.stock} unit(s) available in stock.`, 400)
-      }
-    }
-
-    const targetSize =
-      typeof selectedSize === 'string' && selectedSize.trim()
-        ? selectedSize.trim()
-        : item.selectedSize
-
-    if (!product.sizes.includes(targetSize)) {
-      throw new AppError(
-        `Invalid size "${targetSize}". Available sizes: ${product.sizes.join(', ')}.`,
-        400
-      )
     }
 
     const nextQuantity = quantity !== undefined ? Number(quantity) : item.quantity
 
     await prisma.$transaction(async (tx) => {
-      if (targetSize !== item.selectedSize) {
+      let targetVariant = item.variant
+      const wantsVariantChange =
+        (newVariantId && newVariantId !== item.variantId) ||
+        (selectedSize && selectedSize.trim() !== item.selectedSize) ||
+        (selectedColor && selectedColor.trim() !== item.selectedColor)
+
+      if (wantsVariantChange) {
+        targetVariant = await resolveVariantForAdd(
+          {
+            productId: item.productId,
+            variantId: newVariantId,
+            selectedSize: selectedSize || item.selectedSize,
+            selectedColor: selectedColor || item.selectedColor,
+          },
+          tx
+        )
+      }
+
+      if (!targetVariant.isActive || targetVariant.stock < 1) {
+        throw new AppError(
+          `${item.product.name} (${targetVariant.color} / ${targetVariant.size}) is out of stock.`,
+          409
+        )
+      }
+
+      if (targetVariant.id !== item.variantId) {
         const collision = await tx.cartItem.findUnique({
           where: {
-            cartId_productId_selectedSize_selectedColor: {
+            cartId_variantId: {
               cartId: item.cartId,
-              productId: item.productId,
-              selectedSize: targetSize,
-              selectedColor: item.selectedColor,
+              variantId: targetVariant.id,
             },
           },
         })
 
+        const mergedQty = (collision ? collision.quantity : 0) + nextQuantity
+        if (mergedQty > targetVariant.stock) {
+          throw new AppError(
+            `Only ${targetVariant.stock} unit(s) available for ${targetVariant.size} / ${targetVariant.color}.`,
+            409
+          )
+        }
+
         if (collision) {
-          const mergedQty = collision.quantity + nextQuantity
-          if (mergedQty > product.stock) {
-            throw new AppError(`Only ${product.stock} unit(s) available in stock.`, 400)
-          }
           await tx.cartItem.update({
             where: { id: collision.id },
-            data: { quantity: mergedQty },
+            data: {
+              quantity: mergedQty,
+              unitPrice: getEffectiveUnitPrice(item.product, targetVariant),
+            },
           })
           await tx.cartItem.delete({ where: { id: item.id } })
           return
         }
+      } else if (nextQuantity > targetVariant.stock) {
+        throw new AppError(
+          `Only ${targetVariant.stock} unit(s) available in stock for ${targetVariant.sku}.`,
+          409
+        )
       }
 
       await tx.cartItem.update({
         where: { id: item.id },
         data: {
+          variantId: targetVariant.id,
+          selectedSize: targetVariant.size,
+          selectedColor: targetVariant.color,
+          unitPrice: getEffectiveUnitPrice(item.product, targetVariant),
           quantity: nextQuantity,
-          selectedSize: targetSize,
         },
       })
     })
 
-    const cart = await buildCartResponse(req.user.id)
-    res.json(cart)
+    const updatedCart = await fetchPopulatedCart(req)
+    const pricing = await computeCartPricing({
+      cart: updatedCart,
+      userId: req.user?.id || null,
+    })
+    res.json(pricing)
   } catch (error) {
     next(error)
   }
@@ -265,7 +358,7 @@ router.patch('/update/:itemId', async (req, res, next) => {
 
 /**
  * DELETE /api/cart/remove/:itemId
- * Remove an item from the logged-in user's cart.
+ * Remove an item from the cart.
  */
 router.delete('/remove/:itemId', async (req, res, next) => {
   try {
@@ -276,13 +369,99 @@ router.delete('/remove/:itemId', async (req, res, next) => {
       include: { cart: true },
     })
 
-    if (!item || item.cart.userId !== req.user.id) {
+    if (!item || !assertCartOwnership(item.cart, req)) {
       throw new AppError('Cart item not found.', 404)
     }
 
     await prisma.cartItem.delete({ where: { id: item.id } })
-    const cart = await buildCartResponse(req.user.id)
-    res.json(cart)
+    const updatedCart = await fetchPopulatedCart(req)
+    const pricing = await computeCartPricing({
+      cart: updatedCart,
+      userId: req.user?.id || null,
+    })
+    res.json(pricing)
+  } catch (error) {
+    next(error)
+  }
+})
+
+/**
+ * POST /api/cart/apply-coupon
+ * Validates coupon rules on the server against current DB subtotal and attaches it to cart.
+ */
+router.post('/apply-coupon', async (req, res, next) => {
+  try {
+    const rawCode = req.body?.code
+    const code = typeof rawCode === 'string' ? rawCode.trim().toUpperCase() : ''
+    if (!code) {
+      throw new AppError('Please enter a coupon code.', 400)
+    }
+
+    const cart = await fetchPopulatedCart(req)
+    if (!cart || cart.items.length === 0) {
+      throw new AppError('Add at least one item to your bag before applying a coupon.', 400)
+    }
+
+    const subtotal = cart.items.reduce(
+      (sum, row) => sum + getEffectiveUnitPrice(row.product, row.variant) * row.quantity,
+      0
+    )
+
+    const coupon = await prisma.coupon.findUnique({ where: { code } })
+    if (!coupon) {
+      throw new AppError(`Coupon code "${code}" does not exist.`, 404)
+    }
+
+    await validateAndCalculateCoupon({
+      coupon,
+      subtotal,
+      userId: req.user?.id || null,
+    })
+
+    await prisma.cart.update({
+      where: { id: cart.id },
+      data: { appliedCouponId: coupon.id },
+    })
+
+    const refreshedCart = await fetchPopulatedCart(req)
+    const pricing = await computeCartPricing({
+      cart: refreshedCart,
+      userId: req.user?.id || null,
+    })
+
+    res.json({
+      message: `Coupon ${coupon.code} applied.`,
+      ...pricing,
+    })
+  } catch (error) {
+    next(error)
+  }
+})
+
+/**
+ * DELETE /api/cart/coupon
+ * Removes any currently applied coupon from the cart.
+ */
+router.delete('/coupon', async (req, res, next) => {
+  try {
+    const cart = await fetchPopulatedCart(req)
+    if (cart && cart.appliedCouponId) {
+      await prisma.cart.update({
+        where: { id: cart.id },
+        data: { appliedCouponId: null },
+      })
+    }
+
+    const refreshedCart = await fetchPopulatedCart(req)
+    const pricing = await computeCartPricing({
+      cart: refreshedCart,
+      userId: req.user?.id || null,
+    })
+
+    res.json({
+      message: 'Coupon removed.',
+      ...pricing,
+    })
   } catch (error) {
     next(error)
   }

@@ -3,15 +3,23 @@ import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react'
 import { useCart } from '../context/CartContext'
-import { useAuth } from '../context/AuthContext'
 import { formatINR } from '../data/products'
+import { CouponBox } from '../components/CouponBox'
 
 export function Cart() {
-  const { items, subtotal, cartLoading, updateCartItem, removeCartItem, clearCart } = useCart()
-  const { isAuthenticated, openAuthModal } = useAuth()
-
-  const estimatedShipping = subtotal > 0 && subtotal < 2999 ? 149 : 0
-  const estimatedTotal = subtotal + estimatedShipping
+  const {
+    items,
+    subtotal,
+    discountAmount,
+    shippingFee,
+    gstIncludedAmount,
+    payableTotal,
+    appliedCoupon,
+    cartLoading,
+    updateCartItem,
+    removeCartItem,
+    clearCart,
+  } = useCart()
 
   return (
     <motion.div
@@ -41,30 +49,7 @@ export function Cart() {
       </div>
 
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 pt-10">
-        {!isAuthenticated ? (
-          <div className="py-20 text-center border border-white/[0.12] bg-[#0a0a0a] px-4">
-            <ShoppingBag className="w-8 h-8 text-[#A5A5A5] mx-auto mb-4 stroke-[1.4]" />
-            <h2 className="text-xl font-medium text-white">Sign in to view your saved bag</h2>
-            <p className="mt-2 text-sm text-[#A5A5A5] max-w-md mx-auto">
-              Your shopping bag syncs automatically across sessions once you sign in or add an item.
-            </p>
-            <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => openAuthModal('login')}
-                className="px-7 py-3.5 bg-white text-[#050505] text-xs font-semibold uppercase tracking-[0.18em]"
-              >
-                Sign In
-              </button>
-              <Link
-                to="/shop"
-                className="px-7 py-3.5 border border-white/[0.2] text-white text-xs font-medium uppercase tracking-[0.18em]"
-              >
-                Browse Drop 04
-              </Link>
-            </div>
-          </div>
-        ) : cartLoading && items.length === 0 ? (
+        {cartLoading && items.length === 0 ? (
           <div className="space-y-4 animate-pulse">
             <div className="h-32 bg-[#101010] border border-white/[0.08]" />
             <div className="h-32 bg-[#101010] border border-white/[0.08]" />
@@ -139,6 +124,11 @@ export function Cart() {
                           <span>
                             Color: <span className="text-white">{item.selectedColor}</span>
                           </span>
+                          {item.sku && (
+                            <span className="text-[10px] font-mono text-[#7e7e7e]">
+                              {item.sku}
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -167,11 +157,12 @@ export function Cart() {
                         <span className="px-3 text-xs font-mono text-white">{item.quantity}</span>
                         <button
                           type="button"
+                          disabled={item.stock > 0 && item.quantity >= item.stock}
                           onClick={() =>
                             updateCartItem(item.id, { quantity: item.quantity + 1 })
                           }
                           aria-label="Increase quantity"
-                          className="p-2 text-[#A5A5A5] hover:text-white transition-colors"
+                          className="p-2 text-[#A5A5A5] hover:text-white transition-colors disabled:opacity-40"
                         >
                           <Plus className="w-3 h-3" />
                         </button>
@@ -203,44 +194,56 @@ export function Cart() {
               </div>
             </div>
 
-            {/* Order Summary */}
+            {/* Order Summary + Server Coupon Engine */}
             <div className="lg:col-span-4">
-              <div className="sticky top-24 bg-[#101010] border border-white/[0.12] p-6 sm:p-7">
+              <div className="sticky top-24 bg-[#101010] border border-white/[0.12] p-6 sm:p-7 space-y-6">
                 <h2 className="text-xs font-semibold uppercase tracking-[0.22em] text-white pb-4 border-b border-white/[0.12]">
                   Bag Summary
                 </h2>
 
-                <div className="mt-5 space-y-3 text-sm">
+                <CouponBox />
+
+                <div className="space-y-3 text-sm pt-2 border-t border-white/[0.1]">
                   <div className="flex items-center justify-between text-[#A5A5A5]">
                     <span>Subtotal</span>
                     <span className="text-white font-mono">{formatINR(subtotal)}</span>
                   </div>
+                  {discountAmount > 0 && (
+                    <div className="flex items-center justify-between text-emerald-400">
+                      <span>Discount ({appliedCoupon?.code})</span>
+                      <span className="font-mono">-{formatINR(discountAmount)}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-[#A5A5A5]">
-                    <span>Estimated Shipping</span>
+                    <span>Shipping</span>
                     <span className="text-white font-mono">
-                      {estimatedShipping === 0 ? 'Complimentary' : formatINR(estimatedShipping)}
+                      {shippingFee === 0 ? 'Complimentary' : formatINR(shippingFee)}
                     </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-[#7e7e7e]">
+                    <span>Incl. 12% GST</span>
+                    <span className="font-mono">{formatINR(gstIncludedAmount)}</span>
                   </div>
                   <div className="pt-4 border-t border-white/[0.12] flex items-center justify-between">
                     <span className="text-xs uppercase tracking-[0.18em] text-white font-semibold">
-                      Estimated Total
+                      Payable Total
                     </span>
                     <span className="text-lg font-semibold text-white font-mono">
-                      {formatINR(estimatedTotal)}
+                      {formatINR(payableTotal)}
                     </span>
                   </div>
                 </div>
 
                 <Link
                   to="/checkout"
-                  className="mt-6 block w-full py-3.5 bg-white text-[#050505] text-center text-xs font-semibold uppercase tracking-[0.18em] hover:bg-white/90 transition-colors"
+                  className="block w-full py-3.5 bg-white text-[#050505] text-center text-xs font-semibold uppercase tracking-[0.18em] hover:bg-white/90 transition-colors"
                 >
                   Proceed to Checkout
                 </Link>
 
                 <Link
                   to="/shop"
-                  className="mt-3 block w-full py-3 border border-white/[0.16] text-center text-xs uppercase tracking-[0.16em] text-white hover:bg-white/[0.06] transition-colors"
+                  className="block w-full py-3 border border-white/[0.16] text-center text-xs uppercase tracking-[0.16em] text-white hover:bg-white/[0.06] transition-colors"
                 >
                   Continue Shopping
                 </Link>

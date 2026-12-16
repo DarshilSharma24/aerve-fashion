@@ -1,4 +1,4 @@
-export const products = [
+const baseProducts = [
   {
     id: 'essential-oversized-black-tee',
     name: 'Essential Oversized Black Tee',
@@ -277,6 +277,64 @@ export const products = [
     care: 'Machine wash cold.',
   },
 ]
+
+const skuPrefixMap = {
+  'essential-oversized-black-tee': 'EOBT',
+  'urban-graphic-t-shirt': 'UGTS',
+  'minimal-everyday-shirt': 'MESS',
+  'premium-relaxed-fit-hoodie': 'PRFH',
+  'classic-wide-leg-denim': 'CWLD',
+  'streetwear-statement-tee': 'SSWT',
+  'moto-cropped-leather-jacket': 'MCLJ',
+  'architectural-boxy-denim-jacket': 'ABDJ',
+  'noir-heavyweight-graphic-hoodie': 'NHGH',
+  'tailored-pleated-wool-trousers': 'TPWT',
+  'studio-poplin-oversized-shirt': 'SPOS',
+  'monolith-drop-shoulder-tee': 'MDST',
+}
+
+function getFallbackStock(pIdx, cIdx, sIdx) {
+  if (pIdx === 0 && sIdx === 3) return 2
+  if (pIdx === 3 && cIdx === 1 && sIdx === 0) return 0
+  if (pIdx === 6 && sIdx === 0) return 3
+  const base = [9, 14, 11, 6][sIdx % 4]
+  return Math.max(1, base - cIdx * 2)
+}
+
+export const products = baseProducts.map((item, pIdx) => {
+  const prefix = skuPrefixMap[item.id] || `PRD${pIdx + 1}`
+  const variants = []
+  item.colors.forEach((color, cIdx) => {
+    const cCode = color
+      .toUpperCase()
+      .replace(/[^A-Z0-9\s]/g, '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => w.slice(0, 3))
+      .join('')
+      .slice(0, 6)
+    item.sizes.forEach((size, sIdx) => {
+      const stock = getFallbackStock(pIdx, cIdx, sIdx)
+      variants.push({
+        id: `${item.id}-${cCode}-${size}`.toLowerCase(),
+        sku: `ARV-${prefix}-${cCode}-${size.toUpperCase()}`,
+        size,
+        color,
+        stock,
+        priceOverride: null,
+        effectivePrice: item.price,
+        isActive: true,
+      })
+    })
+  })
+  const totalStock = variants.reduce((sum, v) => sum + v.stock, 0)
+  return {
+    ...item,
+    stock: totalStock,
+    inStock: totalStock > 0,
+    variants,
+  }
+})
 
 export const formatINR = (amount) =>
   new Intl.NumberFormat('en-IN', {

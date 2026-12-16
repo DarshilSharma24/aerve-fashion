@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma.js'
 import { clearAuthCookie, setAuthCookie, signToken } from '../utils/jwt.js'
 import { formatSafeUser } from '../utils/userMapper.js'
 import { protect } from '../middleware/auth.js'
+import { mergeGuestCartIntoUser } from '../middleware/cartSession.js'
 import { AppError } from '../middleware/errorHandler.js'
 import {
   EMAIL_REGEX,
@@ -83,6 +84,7 @@ router.post('/register', async (req, res, next) => {
 
     const token = signToken(user)
     setAuthCookie(res, token)
+    await mergeGuestCartIntoUser(req, res, user.id)
 
     res.status(201).json({
       user: formatSafeUser(user, { addressesCount: 0 }),
@@ -124,6 +126,7 @@ router.post('/login', async (req, res, next) => {
 
     const token = signToken(user)
     setAuthCookie(res, token)
+    await mergeGuestCartIntoUser(req, res, user.id)
 
     res.json({
       user: formatSafeUser(user, { addressesCount: user._count.addresses }),

@@ -4,14 +4,35 @@ import { useAuth } from './AuthContext'
 
 const CartContext = createContext(null)
 
+const EMPTY_CART = {
+  items: [],
+  subtotal: 0,
+  discountAmount: 0,
+  shippingFee: 0,
+  gstIncludedAmount: 0,
+  payableTotal: 0,
+  totalCount: 0,
+  appliedCoupon: null,
+  couponWarning: null,
+}
+
 export function CartProvider({ children }) {
   const { isAuthenticated, hasCompletedCustomerInfo, authFetch } = useAuth()
   const navigate = useNavigate()
 
   const [items, setItems] = useState([])
   const [subtotal, setSubtotal] = useState(0)
+  const [discountAmount, setDiscountAmount] = useState(0)
+  const [shippingFee, setShippingFee] = useState(0)
+  const [gstIncludedAmount, setGstIncludedAmount] = useState(0)
+  const [payableTotal, setPayableTotal] = useState(0)
   const [totalCount, setTotalCount] = useState(0)
+  const [appliedCoupon, setAppliedCoupon] = useState(null)
+  const [couponWarning, setCouponWarning] = useState(null)
+
   const [cartLoading, setCartLoading] = useState(false)
+  const [couponLoading, setCouponLoading] = useState(false)
+  const [couponError, setCouponError] = useState('')
   const [drawerOpen, setDrawerOpen] = useState(false)
 
   // Customer Info Gate state for interrupted Add to Cart / Buy Now actions
@@ -23,21 +44,24 @@ export function CartProvider({ children }) {
     setToast({ id: Date.now(), message })
     setTimeout(() => {
       setToast(null)
-    }, 2800)
+    }, 3000)
   }, [])
 
   const applyCartPayload = useCallback((data) => {
-    setItems(Array.isArray(data?.items) ? data.items : [])
-    setSubtotal(typeof data?.subtotal === 'number' ? data.subtotal : 0)
-    setTotalCount(typeof data?.totalCount === 'number' ? data.totalCount : 0)
+    const safe = data || EMPTY_CART
+    setItems(Array.isArray(safe.items) ? safe.items : [])
+    setSubtotal(typeof safe.subtotal === 'number' ? safe.subtotal : 0)
+    setDiscountAmount(typeof safe.discountAmount === 'number' ? safe.discountAmount : 0)
+    setShippingFee(typeof safe.shippingFee === 'number' ? safe.shippingFee : 0)
+    setGstIncludedAmount(typeof safe.gstIncludedAmount === 'number' ? safe.gstIncludedAmount : 0)
+    setPayableTotal(typeof safe.payableTotal === 'number' ? safe.payableTotal : 0)
+    setTotalCount(typeof safe.totalCount === 'number' ? safe.totalCount : 0)
+    setAppliedCoupon(safe.appliedCoupon || null)
+    setCouponWarning(safe.couponWarning || null)
   }, [])
 
   const fetchCart = useCallback(
     async (overrideToken) => {
-      if (!isAuthenticated && !overrideToken) {
-        applyCartPayload({ items: [], subtotal: 0, totalCount: 0 })
-        return
-      }
       setCartLoading(true)
       try {
         const res = await authFetch('/api/cart', { method: 'GET' }, overrideToken)
@@ -46,40 +70,54 @@ export function CartProvider({ children }) {
           applyCartPayload(data)
         }
       } catch {
-        // ignore network hiccups on background sync
+        // graceful offline resilience — keep current client state
       } finally {
         setCartLoading(false)
       }
     },
-    [isAuthenticated, authFetch, applyCartPayload]
+    [authFetch, applyCartPayload]
   )
 
   useEffect(() => {
-    if (isAuthenticated) {
-      fetchCart()
-    } else {
-      applyCartPayload({ items: [], subtotal: 0, totalCount: 0 })
-    }
-  }, [isAuthenticated, fetchCart, applyCartPayload])
+    fetchCart()
+  }, [isAuthenticated, fetchCart])
 
   const executeAddToCart = useCallback(
     async (
-      { product, selectedSize, selectedColor, quantity = 1, intent = 'ADD_TO_CART' },
+      { product, variant, selectedSize, selectedColor, quantity = 1, intent = 'ADD_TO_CART' },
       overrideToken
     ) => {
-      const size = selectedSize || product.sizes?.[1] || product.sizes?.[0] || 'L'
-      const color = selectedColor || product.colors?.[0] || 'Obsidian Black'
+      const size = variant?.size || selectedSize || product.sizes?.[1] || product.sizes?.[0] || 'L'
+      const color = variant?.color || selectedColor || product.colors?.[0] || 'Obsidian Black'
+      const matchedVariant =
+        variant ||
+        product.variants?.find((v) => v.size === size && v.color === color) ||
+        null
+
+      if (matchedVariant && matchedVariant.stock < quantity) {
+        throw new Error(
+          matchedVariant.stock === 0
+            ? `${product.name} (${color} / ${size}) is currently out of stock.`
+            : `Only ${matchedVariant.stock} unit(s) left for ${size} / ${color}.`
+        )
+      }
+
+      const payload = {
+        productId: product.id,
+        selectedSize: size,
+        selectedColor: color,
+        quantity,
+      }
+      // Only attach real DB variantIds (CUID/UUID), letting backend lookup by (productId, size, color) if fallback
+      if (matchedVariant?.id && !matchedVariant.id.startsWith(`${product.id}-`)) {
+        payload.variantId = matchedVariant.id
+      }
 
       const res = await authFetch(
         '/api/cart/add',
         {
           method: 'POST',
-          body: JSON.stringify({
-            productId: product.id,
-            selectedSize: size,
-            selectedColor: color,
-            quantity,
-          }),
+          body: JSON.stringify(payload),
         },
         overrideToken
       )
@@ -90,7 +128,8 @@ export function CartProvider({ children }) {
       }
 
       applyCartPayload(data)
-      triggerToast(`${product.name} (${size}) added to bag`)
+      setCouponError('')
+      triggerToast(`${product.name} (${size} · ${color}) added to bag`)
 
       if (intent === 'BUY_NOW') {
         setDrawerOpen(false)
@@ -108,11 +147,30 @@ export function CartProvider({ children }) {
    * Customer Info Gate entry point for all Add to Cart / Buy Now actions.
    */
   const handleCartIntent = useCallback(
-    async ({ product, selectedSize, selectedColor, quantity = 1, intent = 'ADD_TO_CART' }) => {
-      const size = selectedSize || product.sizes?.[1] || product.sizes?.[0] || 'L'
-      const color = selectedColor || product.colors?.[0] || 'Obsidian Black'
+    async ({
+      product,
+      variant,
+      selectedSize,
+      selectedColor,
+      quantity = 1,
+      intent = 'ADD_TO_CART',
+    }) => {
+      const size = variant?.size || selectedSize || product.sizes?.[1] || product.sizes?.[0] || 'L'
+      const color = variant?.color || selectedColor || product.colors?.[0] || 'Obsidian Black'
+      const matchedVariant =
+        variant ||
+        product.variants?.find((v) => v.size === size && v.color === color) ||
+        null
+
+      if (matchedVariant && matchedVariant.stock < 1) {
+        const msg = `${product.name} (${color} / ${size}) is currently out of stock.`
+        triggerToast(msg)
+        return { gated: false, outOfStock: true }
+      }
+
       const actionPayload = {
         product,
+        variant: matchedVariant,
         selectedSize: size,
         selectedColor: color,
         quantity,
@@ -130,7 +188,7 @@ export function CartProvider({ children }) {
         return { gated: false }
       } catch (err) {
         triggerToast(err.message)
-        throw err
+        return { gated: false, error: err.message }
       }
     },
     [hasCompletedCustomerInfo, executeAddToCart, triggerToast]
@@ -145,9 +203,13 @@ export function CartProvider({ children }) {
       const actionToRun = pendingAction
       setPendingAction(null)
       setGateModalOpen(false)
-      await executeAddToCart(actionToRun, overrideToken)
+      try {
+        await executeAddToCart(actionToRun, overrideToken)
+      } catch (err) {
+        triggerToast(err.message)
+      }
     },
-    [pendingAction, executeAddToCart]
+    [pendingAction, executeAddToCart, triggerToast]
   )
 
   const closeGateModal = useCallback(() => {
@@ -192,15 +254,87 @@ export function CartProvider({ children }) {
         authFetch(`/api/cart/remove/${encodeURIComponent(item.id)}`, { method: 'DELETE' })
       )
     )
-    applyCartPayload({ items: [], subtotal: 0, totalCount: 0 })
+    applyCartPayload(EMPTY_CART)
   }, [items, authFetch, applyCartPayload])
+
+  const applyCoupon = useCallback(
+    async (code) => {
+      const trimmed = typeof code === 'string' ? code.trim().toUpperCase() : ''
+      if (!trimmed) {
+        setCouponError('Please enter a coupon code.')
+        return false
+      }
+      setCouponLoading(true)
+      setCouponError('')
+      try {
+        const res = await authFetch('/api/cart/apply-coupon', {
+          method: 'POST',
+          body: JSON.stringify({ code: trimmed }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) {
+          setCouponError(data.error || 'Unable to apply coupon.')
+          return false
+        }
+        applyCartPayload(data)
+        triggerToast(`Coupon ${trimmed} applied`)
+        return true
+      } catch {
+        setCouponError('Network error while validating coupon.')
+        return false
+      } finally {
+        setCouponLoading(false)
+      }
+    },
+    [authFetch, applyCartPayload, triggerToast]
+  )
+
+  const removeCoupon = useCallback(async () => {
+    setCouponLoading(true)
+    setCouponError('')
+    try {
+      const res = await authFetch('/api/cart/coupon', { method: 'DELETE' })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) {
+        applyCartPayload(data)
+      }
+    } finally {
+      setCouponLoading(false)
+    }
+  }, [authFetch, applyCartPayload])
+
+  const placeOrder = useCallback(
+    async (addressId) => {
+      const res = await authFetch('/api/orders', {
+        method: 'POST',
+        body: JSON.stringify({ addressId }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        await fetchCart()
+        throw new Error(data.error || 'Unable to place order.')
+      }
+      applyCartPayload(EMPTY_CART)
+      return data.order
+    },
+    [authFetch, applyCartPayload, fetchCart]
+  )
 
   return (
     <CartContext.Provider
       value={{
         items,
-        totalCount,
         subtotal,
+        discountAmount,
+        shippingFee,
+        gstIncludedAmount,
+        payableTotal,
+        totalCount,
+        appliedCoupon,
+        couponWarning,
+        couponLoading,
+        couponError,
+        setCouponError,
         cartLoading,
         drawerOpen,
         openDrawer: () => setDrawerOpen(true),
@@ -213,6 +347,9 @@ export function CartProvider({ children }) {
         updateCartItem,
         removeCartItem,
         clearCart,
+        applyCoupon,
+        removeCoupon,
+        placeOrder,
         refreshCart: fetchCart,
         toast,
       }}

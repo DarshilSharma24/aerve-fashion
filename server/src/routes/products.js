@@ -4,6 +4,13 @@ import { formatProduct } from '../utils/productMapper.js'
 
 const router = Router()
 
+const variantInclude = {
+  variants: {
+    where: { isActive: true },
+    orderBy: { createdAt: 'asc' },
+  },
+}
+
 /**
  * GET /api/products
  * Supports optional query filters: category, brand, search (or q), maxPrice, sort.
@@ -19,7 +26,9 @@ router.get('/', async (req, res, next) => {
       sort = 'newest',
     } = req.query
 
-    const rows = await prisma.product.findMany()
+    const rows = await prisma.product.findMany({
+      include: variantInclude,
+    })
     let list = rows.map(formatProduct)
 
     if (category && category.toLowerCase() !== 'all') {
@@ -68,12 +77,15 @@ router.get('/', async (req, res, next) => {
 
 /**
  * GET /api/products/:id
- * Returns a single product by slug id plus up to 4 related products.
+ * Returns a single product by slug id with active variants plus up to 4 related products.
  */
 router.get('/:id', async (req, res, next) => {
   try {
     const { id } = req.params
-    const row = await prisma.product.findUnique({ where: { id } })
+    const row = await prisma.product.findUnique({
+      where: { id },
+      include: variantInclude,
+    })
 
     if (!row) {
       return res.status(404).json({ error: 'Product not found' })
@@ -86,6 +98,7 @@ router.get('/:id', async (req, res, next) => {
         id: { not: id },
         OR: [{ category: product.category }, { brand: product.brand }],
       },
+      include: variantInclude,
       take: 4,
     })
 

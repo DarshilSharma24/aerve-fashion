@@ -4,11 +4,15 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react'
 import { useCart } from '../context/CartContext'
 import { formatINR } from '../data/products'
+import { CouponBox } from './CouponBox'
 
 export function CartDrawer() {
   const {
     items,
     subtotal,
+    discountAmount,
+    shippingFee,
+    payableTotal,
     totalCount,
     drawerOpen,
     closeDrawer,
@@ -144,11 +148,12 @@ export function CartDrawer() {
                           </span>
                           <button
                             type="button"
+                            disabled={item.stock > 0 && item.quantity >= item.stock}
                             onClick={() =>
                               updateCartItem(item.id, { quantity: item.quantity + 1 })
                             }
                             aria-label="Increase quantity"
-                            className="p-1.5 text-[#A5A5A5] hover:text-white"
+                            className="p-1.5 text-[#A5A5A5] hover:text-white disabled:opacity-40"
                           >
                             <Plus className="w-3 h-3" />
                           </button>
@@ -166,15 +171,36 @@ export function CartDrawer() {
 
             {/* Footer */}
             {items.length > 0 && (
-              <div className="p-5 border-t border-white/[0.12] bg-[#0a0a0a] space-y-3">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-[#A5A5A5] uppercase text-xs tracking-[0.18em]">
-                    Subtotal
-                  </span>
-                  <span className="text-base font-semibold text-white font-mono">
-                    {formatINR(subtotal)}
-                  </span>
+              <div className="p-5 border-t border-white/[0.12] bg-[#0a0a0a] space-y-3.5">
+                <CouponBox compact />
+
+                <div className="space-y-1.5 text-xs pt-2 border-t border-white/[0.08]">
+                  <div className="flex items-center justify-between text-[#A5A5A5]">
+                    <span>Subtotal</span>
+                    <span className="text-white font-mono">{formatINR(subtotal)}</span>
+                  </div>
+                  {discountAmount > 0 && (
+                    <div className="flex items-center justify-between text-emerald-400">
+                      <span>Coupon Discount</span>
+                      <span className="font-mono">-{formatINR(discountAmount)}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between text-[#A5A5A5]">
+                    <span>Shipping</span>
+                    <span className="text-white font-mono">
+                      {shippingFee === 0 ? 'Complimentary' : formatINR(shippingFee)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm pt-1.5 border-t border-white/[0.08]">
+                    <span className="text-white uppercase text-xs tracking-[0.18em] font-semibold">
+                      Payable Total
+                    </span>
+                    <span className="text-base font-semibold text-white font-mono">
+                      {formatINR(payableTotal)}
+                    </span>
+                  </div>
                 </div>
+
                 <div className="grid grid-cols-2 gap-2.5">
                   <Link
                     to="/cart"

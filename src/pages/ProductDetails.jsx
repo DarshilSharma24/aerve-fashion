@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ArrowLeft, Check, Heart, Minus, Plus, Ruler, ShieldCheck, Zap } from 'lucide-react'
@@ -48,8 +48,14 @@ export function ProductDetails() {
 
         const nextGallery = loaded.gallery?.length ? loaded.gallery : [loaded.image]
         setActiveImage(nextGallery[0])
-        setSelectedSize(loaded.sizes?.[1] || loaded.sizes?.[0] || 'L')
-        setSelectedColor(loaded.colors?.[0] || 'Obsidian Black')
+        const defaultColor = loaded.colors?.[0] || 'Obsidian Black'
+        const firstInStockVariant = loaded.variants?.find(
+          (v) => v.color === defaultColor && v.stock > 0
+        )
+        setSelectedColor(defaultColor)
+        setSelectedSize(
+          loaded.sizes?.[1] || firstInStockVariant?.size || loaded.sizes?.[0] || 'L'
+        )
         setQuantity(1)
       } catch (err) {
         if (err.name !== 'AbortError') {
@@ -66,6 +72,28 @@ export function ProductDetails() {
     fetchProduct()
     return () => controller.abort()
   }, [id])
+
+  const activeVariant = useMemo(() => {
+    if (!product?.variants?.length) return null
+    return (
+      product.variants.find(
+        (v) => v.size === selectedSize && v.color === selectedColor
+      ) ||
+      product.variants.find((v) => v.size === selectedSize) ||
+      null
+    )
+  }, [product, selectedSize, selectedColor])
+
+  const variantStock = activeVariant ? activeVariant.stock : product?.stock ?? 25
+  const isOutOfStock = variantStock < 1
+  const isLowStock = variantStock > 0 && variantStock <= 3
+  const effectivePrice = activeVariant?.effectivePrice ?? product?.price ?? 0
+
+  useEffect(() => {
+    if (variantStock > 0 && quantity > variantStock) {
+      setQuantity(variantStock)
+    }
+  }, [variantStock, quantity])
 
   if (loading) {
     return (
@@ -121,22 +149,26 @@ export function ProductDetails() {
   const wishlisted = isWishlisted(product.id)
 
   const handleAdd = async () => {
+    if (isOutOfStock) return
     const res = await handleCartIntent({
       product,
+      variant: activeVariant,
       selectedSize,
       selectedColor,
       quantity,
       intent: 'ADD_TO_CART',
     })
-    if (!res?.gated) {
+    if (!res?.gated && !res?.outOfStock && !res?.error) {
       setAddedFeedback(true)
       setTimeout(() => setAddedFeedback(false), 1500)
     }
   }
 
   const handleBuyNow = async () => {
+    if (isOutOfStock) return
     await handleCartIntent({
       product,
+      variant: activeVariant,
       selectedSize,
       selectedColor,
       quantity,
@@ -224,7 +256,7 @@ export function ProductDetails() {
             </h1>
 
             <div className="mt-4 flex items-baseline gap-3">
-              <span className="text-2xl font-semibold text-white">{formatINR(product.price)}</span>
+              <span className="text-2xl font-semibold text-white">{formatINR(effectivePrice)}</span>
               {product.originalPrice && (
                 <span className="text-base text-[#A5A5A5] line-through">
                   {formatINR(product.originalPrice)}
@@ -260,7 +292,7 @@ export function ProductDetails() {
               </div>
             </div>
 
-            {/* Size Selector */}
+            {/* Size Selector with Per-Variant Availability */}
             <div className="mt-6">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs uppercase tracking-[0.18em] text-white font-medium">
@@ -273,20 +305,48 @@ export function ProductDetails() {
               </div>
 
               <div className="grid grid-cols-4 gap-2.5">
-                {product.sizes.map((size) => (
-                  <button
-                    key={size}
-                    type="button"
-                    onClick={() => setSelectedSize(size)}
-                    className={`py-3 text-xs font-mono uppercase tracking-wider border transition-all ${
-                      selectedSize === size
-                        ? 'bg-white text-[#050505] border-white font-semibold'
-                        : 'bg-[#101010] text-white border-white/[0.14] hover:border-white/50'
-                    }`}
-                  >
-                    {size}
-                  </button>
-                ))}
+                {product.sizes.map((size) => {
+                  const v = product.variants?.find(
+                    (item) => item.size === size && item.color === selectedColor
+                  )
+                  const sizeOut = v ? v.stock < 1 : false
+                  return (
+                    <button
+                      key={size}
+                      type="button"
+                      onClick={() => setSelectedSize(size)}
+                      className={`py-3 text-xs font-mono uppercase tracking-wider border transition-all relative ${
+                        selectedSize === size
+                          ? 'bg-white text-[#050505] border-white font-semibold'
+                          : 'bg-[#101010] text-white border-white/[0.14] hover:border-white/50'
+                      } ${sizeOut ? 'opacity-45 line-through' : ''}`}
+                    >
+                      {size}
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* Live Variant Stock + SKU Readout */}
+              <div className="mt-3 flex items-center justify-between text-xs font-mono">
+                <span
+                  className={
+                    isOutOfStock
+                      ? 'text-red-400'
+                      : isLowStock
+                      ? 'text-amber-300'
+                      : 'text-emerald-400'
+                  }
+                >
+                  {isOutOfStock
+                    ? `Out of Stock (${selectedColor} / ${selectedSize})`
+                    : isLowStock
+                    ? `Only ${variantStock} left in ${selectedSize}`
+                    : `In Stock (${variantStock} available)`}
+                </span>
+                {activeVariant?.sku && (
+                  <span className="text-[11px] text-[#7e7e7e]">SKU: {activeVariant.sku}</span>
+                )}
               </div>
             </div>
 
@@ -296,18 +356,20 @@ export function ProductDetails() {
                 <div className="inline-flex items-center justify-between border border-white/[0.16] bg-[#101010] px-2 h-12 sm:w-32">
                   <button
                     type="button"
+                    disabled={isOutOfStock}
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                     aria-label="Decrease quantity"
-                    className="p-2 text-[#A5A5A5] hover:text-white transition-colors"
+                    className="p-2 text-[#A5A5A5] hover:text-white transition-colors disabled:opacity-40"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
-                  <span className="text-sm font-mono text-white">{quantity}</span>
+                  <span className="text-sm font-mono text-white">{isOutOfStock ? 0 : quantity}</span>
                   <button
                     type="button"
-                    onClick={() => setQuantity((q) => Math.min(product.stock || 25, q + 1))}
+                    disabled={isOutOfStock || quantity >= variantStock}
+                    onClick={() => setQuantity((q) => Math.min(variantStock, q + 1))}
                     aria-label="Increase quantity"
-                    className="p-2 text-[#A5A5A5] hover:text-white transition-colors"
+                    className="p-2 text-[#A5A5A5] hover:text-white transition-colors disabled:opacity-40"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -315,10 +377,13 @@ export function ProductDetails() {
 
                 <button
                   type="button"
+                  disabled={isOutOfStock}
                   onClick={handleAdd}
-                  className="flex-1 h-12 px-6 bg-white text-[#050505] text-xs font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 hover:bg-white/90 transition-colors"
+                  className="flex-1 h-12 px-6 bg-white text-[#050505] text-xs font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 hover:bg-white/90 transition-colors disabled:bg-[#222] disabled:text-[#777] disabled:cursor-not-allowed"
                 >
-                  {addedFeedback ? (
+                  {isOutOfStock ? (
+                    <span>Out of Stock</span>
+                  ) : addedFeedback ? (
                     <>
                       <Check className="w-4 h-4" />
                       <span>Added to Cart</span>
@@ -344,11 +409,12 @@ export function ProductDetails() {
 
               <button
                 type="button"
+                disabled={isOutOfStock}
                 onClick={handleBuyNow}
-                className="w-full h-12 px-6 bg-[#101010] border border-white/30 text-white text-xs font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 hover:bg-white hover:text-[#050505] transition-colors"
+                className="w-full h-12 px-6 bg-[#101010] border border-white/30 text-white text-xs font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 hover:bg-white hover:text-[#050505] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Zap className="w-3.5 h-3.5" />
-                <span>Buy Now</span>
+                <span>{isOutOfStock ? 'Unavailable in Selected Variant' : 'Buy Now'}</span>
               </button>
             </div>
 
@@ -374,7 +440,11 @@ export function ProductDetails() {
               </div>
               <div className="py-4 flex items-center gap-2.5 text-xs text-[#A5A5A5]">
                 <ShieldCheck className="w-4 h-4 text-white/80 shrink-0" />
-                <span>In stock ({product.stock ?? 25} available) · Live catalog synced.</span>
+                <span>
+                  {isOutOfStock
+                    ? 'Select another size or color above.'
+                    : `Live SKU inventory synced (${variantStock} left in ${selectedSize}).`}
+                </span>
               </div>
             </div>
           </div>
@@ -400,24 +470,26 @@ export function ProductDetails() {
         <div className="min-w-0 mr-1">
           <p className="text-[11px] text-[#A5A5A5] truncate">{product.name}</p>
           <p className="text-sm font-semibold text-white">
-            {formatINR(product.price)}{' '}
+            {formatINR(effectivePrice)}{' '}
             <span className="text-[11px] font-mono text-[#A5A5A5]">· {selectedSize}</span>
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
+            disabled={isOutOfStock}
             onClick={handleBuyNow}
-            className="px-3.5 py-2.5 border border-white/30 text-white text-[10.5px] font-semibold uppercase tracking-[0.14em]"
+            className="px-3.5 py-2.5 border border-white/30 text-white text-[10.5px] font-semibold uppercase tracking-[0.14em] disabled:opacity-40"
           >
             Buy Now
           </button>
           <button
             type="button"
+            disabled={isOutOfStock}
             onClick={handleAdd}
-            className="px-4 py-2.5 bg-white text-[#050505] text-[10.5px] font-semibold uppercase tracking-[0.14em]"
+            className="px-4 py-2.5 bg-white text-[#050505] text-[10.5px] font-semibold uppercase tracking-[0.14em] disabled:bg-[#222] disabled:text-[#777]"
           >
-            {addedFeedback ? 'Added' : 'Add to Cart'}
+            {isOutOfStock ? 'Sold Out' : addedFeedback ? 'Added' : 'Add to Cart'}
           </button>
         </div>
       </div>

@@ -7,6 +7,7 @@ import authRouter from './routes/auth.js'
 import addressesRouter from './routes/addresses.js'
 import cartRouter from './routes/cart.js'
 import wishlistRouter from './routes/wishlist.js'
+import ordersRouter from './routes/orders.js'
 import { centralErrorHandler, notFoundHandler } from './middleware/errorHandler.js'
 
 const app = express()
@@ -40,7 +41,7 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-session-id'],
   })
 )
 
@@ -56,6 +57,7 @@ app.use('/api/auth', authRouter)
 app.use('/api/addresses', addressesRouter)
 app.use('/api/cart', cartRouter)
 app.use('/api/wishlist', wishlistRouter)
+app.use('/api/orders', ordersRouter)
 
 app.use(notFoundHandler)
 app.use(centralErrorHandler)
