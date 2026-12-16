@@ -13,7 +13,7 @@ const heroSlides = [
     eyebrow: 'WEAR BETTER. LIVE BOLDER.',
     subheading: 'Premium Fashion for the Next Gen',
     description:
-      "Explore original printed pieces and iconic brands like H&M, Levi's, M&S and more — all in one place.",
+      'Explore original printed pieces, heavyweight streetwear essentials, and signature AERVÈ silhouettes — crafted exclusively in-house.',
     image: hero1,
     imageAlt: 'Male model wearing an AERVÈ white tee and tailored trousers with dark sunglasses',
     mobileObjectPos: 'object-[84%_top]',
@@ -23,17 +23,17 @@ const heroSlides = [
     eyebrow: 'DROP 04 — RIVIERA EDIT',
     subheading: 'Effortless Next-Gen Tailoring',
     description:
-      'Breathable washed linen shirts, relaxed tailored trousers, and timeless silhouettes built for golden hour.',
+      'Breathable washed linen shirts, relaxed tailored trousers, and timeless AERVÈ silhouettes built for golden hour.',
     image: hero2,
     imageAlt: 'Male model in blue linen shirt and black trousers on coastal terrace with AERVÈ logo at top right',
     mobileObjectPos: 'object-[90%_top]',
   },
   {
     id: '03',
-    eyebrow: 'CURATED LABELS & ORIGINALS',
+    eyebrow: 'AERVÈ ORIGINALS',
     subheading: 'Architectural Monochrome Tailoring',
     description:
-      'Heavyweight knits, clean tailored trousers, and iconic labels unified in one contemporary destination.',
+      'Heavyweight knits, clean tailored trousers, and minimal everyday outerwear designed in the AERVÈ studio.',
     image: hero3,
     imageAlt: 'Male model wearing a black AERVÈ crewneck knit and dark tailored trousers',
     mobileObjectPos: 'object-[86%_top]',
@@ -68,7 +68,6 @@ export function Hero() {
             className={`w-full h-full object-cover ${slide.mobileObjectPos}`}
           />
         </AnimatePresence>
-        {/* Subtle top-left badge + lush bottom dissolve into #050505 */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-[#050505]/45 to-transparent" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#050505] via-[#050505]/75 to-transparent" />
       </div>
@@ -90,7 +89,6 @@ export function Hero() {
                 alt={slide.imageAlt}
                 className="h-full w-auto max-w-full object-contain object-right"
               />
-              {/* Soft left-edge feather so the photo always blends seamlessly into #050505 */}
               <div className="absolute inset-y-0 left-0 w-36 bg-gradient-to-r from-[#050505] to-transparent" />
             </div>
             <div className="absolute inset-0 bg-gradient-to-r from-[#050505] via-[#050505]/65 via-38% to-transparent to-62%" />
@@ -155,15 +153,15 @@ export function Hero() {
             </Link>
 
             <Link
-              to="/brands"
+              to="/about"
               className="inline-flex items-center justify-center gap-2 px-4 sm:px-7 py-3 sm:py-3.5 bg-[#050505]/70 backdrop-blur-sm border border-white/25 text-white text-[11px] sm:text-xs font-medium uppercase tracking-[0.14em] sm:tracking-[0.16em] hover:border-white/60 hover:bg-white/[0.08] transition-all"
             >
-              <span>Explore Brands</span>
+              <span>Our Story</span>
             </Link>
           </motion.div>
         </div>
 
-        {/* Minimal Bottom Slide Indicator visible above the fold on both mobile and desktop */}
+        {/* Minimal Bottom Slide Indicator */}
         <div className="mt-6 lg:mt-4 flex items-center justify-between sm:justify-start gap-4">
           <div className="flex items-center gap-3.5">
             <span className="text-[11px] sm:text-xs font-mono tracking-widest text-white">

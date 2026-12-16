@@ -1,43 +1,22 @@
 import 'dotenv/config'
 import { PrismaClient } from '@prisma/client'
-import { products } from '../../src/data/products.js'
 
 const prisma = new PrismaClient()
 
-const productSkuPrefixMap = {
-  'essential-oversized-black-tee': 'EOBT',
-  'urban-graphic-t-shirt': 'UGTS',
-  'minimal-everyday-shirt': 'MESS',
-  'premium-relaxed-fit-hoodie': 'PRFH',
-  'classic-wide-leg-denim': 'CWLD',
-  'streetwear-statement-tee': 'SSWT',
-  'moto-cropped-leather-jacket': 'MCLJ',
-  'architectural-boxy-denim-jacket': 'ABDJ',
-  'noir-heavyweight-graphic-hoodie': 'NHGH',
-  'tailored-pleated-wool-trousers': 'TPWT',
-  'studio-poplin-oversized-shirt': 'SPOS',
-  'monolith-drop-shoulder-tee': 'MDST',
-}
-
-function colorToCode(color) {
-  return color
-    .toUpperCase()
-    .replace(/[^A-Z0-9\s]/g, '')
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => w.slice(0, 3))
-    .join('')
-    .slice(0, 6)
-}
-
-function getDeterministicStock(productIndex, colorIndex, sizeIndex) {
-  // Deterministic realistic retail stock distribution including low-stock and rare 0-stock variants
-  if (productIndex === 0 && sizeIndex === 3) return 2 // Essential Oversized Black Tee XL: Only 2 left
-  if (productIndex === 3 && colorIndex === 1 && sizeIndex === 0) return 0 // Hoodie Ash Charcoal S: Out of stock
-  if (productIndex === 6 && sizeIndex === 0) return 3 // Moto Leather Jacket S: Only 3 left
-  const base = [9, 14, 11, 6][sizeIndex % 4]
-  return Math.max(1, base - colorIndex * 2)
-}
+const legacySampleProductIds = [
+  'essential-oversized-black-tee',
+  'urban-graphic-t-shirt',
+  'minimal-everyday-shirt',
+  'premium-relaxed-fit-hoodie',
+  'classic-wide-leg-denim',
+  'streetwear-statement-tee',
+  'moto-cropped-leather-jacket',
+  'architectural-boxy-denim-jacket',
+  'noir-heavyweight-graphic-hoodie',
+  'tailored-pleated-wool-trousers',
+  'studio-poplin-oversized-shirt',
+  'monolith-drop-shoulder-tee',
+]
 
 const seedCoupons = [
   {
@@ -76,97 +55,23 @@ const seedCoupons = [
 ]
 
 async function seed() {
-  console.log(`Seeding ${products.length} AERVÈ products with size/color SKUs...`)
+  console.log('Cleaning legacy sample and third-party brand products...')
 
-  for (let pIdx = 0; pIdx < products.length; pIdx++) {
-    const item = products[pIdx]
-    const colors = item.colors?.length ? item.colors : ['Obsidian Black']
-    const prefix = productSkuPrefixMap[item.id] || `PRD${pIdx + 1}`
+  const deleted = await prisma.product.deleteMany({
+    where: {
+      AND: [
+        {
+          OR: [
+            { id: { in: legacySampleProductIds } },
+            { brand: { notIn: ['AERVÈ', 'AERVÈ Originals'] } },
+          ],
+        },
+        { orderItems: { none: {} } },
+      ],
+    },
+  })
 
-    await prisma.product.upsert({
-      where: { id: item.id },
-      update: {
-        name: item.name,
-        category: item.category,
-        brand: item.brand,
-        price: item.price,
-        originalPrice: item.originalPrice ?? null,
-        badge: item.badge ?? null,
-        isNew: Boolean(item.isNew),
-        isOriginal: Boolean(item.isOriginal),
-        sizes: JSON.stringify(item.sizes),
-        colors: JSON.stringify(colors),
-        image: item.image,
-        gallery: JSON.stringify(item.gallery || [item.image]),
-        description: item.description,
-        fabric: item.fabric,
-        fit: item.fit,
-        care: item.care,
-      },
-      create: {
-        id: item.id,
-        name: item.name,
-        category: item.category,
-        brand: item.brand,
-        price: item.price,
-        originalPrice: item.originalPrice ?? null,
-        badge: item.badge ?? null,
-        isNew: Boolean(item.isNew),
-        isOriginal: Boolean(item.isOriginal),
-        sizes: JSON.stringify(item.sizes),
-        colors: JSON.stringify(colors),
-        stock: 0,
-        inStock: true,
-        image: item.image,
-        gallery: JSON.stringify(item.gallery || [item.image]),
-        description: item.description,
-        fabric: item.fabric,
-        fit: item.fit,
-        care: item.care,
-      },
-    })
-
-    let productTotalStock = 0
-
-    for (let cIdx = 0; cIdx < colors.length; cIdx++) {
-      const color = colors[cIdx]
-      const cCode = colorToCode(color)
-
-      for (let sIdx = 0; sIdx < item.sizes.length; sIdx++) {
-        const size = item.sizes[sIdx]
-        const sku = `ARV-${prefix}-${cCode}-${size.toUpperCase()}`
-        const variantStock = getDeterministicStock(pIdx, cIdx, sIdx)
-        productTotalStock += variantStock
-
-        await prisma.productVariant.upsert({
-          where: { sku },
-          update: {
-            productId: item.id,
-            size,
-            color,
-            stock: variantStock,
-            isActive: true,
-          },
-          create: {
-            productId: item.id,
-            sku,
-            size,
-            color,
-            stock: variantStock,
-            isActive: true,
-          },
-        })
-      }
-    }
-
-    await prisma.product.update({
-      where: { id: item.id },
-      data: {
-        stock: productTotalStock,
-        inStock: productTotalStock > 0,
-      },
-    })
-  }
+  console.log(`Removed ${deleted.count} sample/third-party product(s). Catalog ready for AERVÈ Originals.`)
 
   console.log(`Seeding ${seedCoupons.length} AERVÈ coupons...`)
   for (const coupon of seedCoupons) {
@@ -186,7 +91,7 @@ async function seed() {
     })
   }
 
-  console.log('Database seeded successfully (products, SKU variants, coupons).')
+  console.log('Seed completed cleanly (AERVÈ-only mode).')
 }
 
 seed()

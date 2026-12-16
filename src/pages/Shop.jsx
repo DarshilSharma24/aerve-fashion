@@ -5,8 +5,8 @@ import { SlidersHorizontal, X, Search } from 'lucide-react'
 import { formatINR } from '../data/products'
 import { apiFetch } from '../lib/api'
 import { categories } from '../data/categories'
-import { allFilterBrands } from '../data/brands'
 import { ProductCard } from '../components/ProductCard'
+import { EmptyCollectionState } from '../components/EmptyCollectionState'
 import tshirtsHeroImg from '../assets/tshirts-hero.jpg'
 import shirtsHeroImg from '../assets/shirts-hero.jpg'
 import hoodiesHeroImg from '../assets/hoodies-hero.jpg'
@@ -49,8 +49,6 @@ export function Shop() {
   const [filteredProducts, setFilteredProducts] = useState([])
   const [totalCatalogCount, setTotalCatalogCount] = useState(0)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
-  const [reloadTick, setReloadTick] = useState(0)
 
   const activeCategory = searchParams.get('category') || 'All'
   const activeBrand = searchParams.get('brand') || 'All'
@@ -78,7 +76,6 @@ export function Shop() {
 
     async function fetchProducts() {
       setLoading(true)
-      setError(null)
 
       const params = new URLSearchParams()
       if (activeCategory !== 'All') params.set('category', activeCategory)
@@ -92,14 +89,17 @@ export function Shop() {
           signal: controller.signal,
         })
         if (!res.ok) {
-          throw new Error(`Request failed (${res.status})`)
+          setFilteredProducts([])
+          setTotalCatalogCount(0)
+          return
         }
         const data = await res.json()
         setFilteredProducts(Array.isArray(data.products) ? data.products : [])
         setTotalCatalogCount(typeof data.total === 'number' ? data.total : (data.products?.length || 0))
       } catch (err) {
         if (err.name !== 'AbortError') {
-          setError('Unable to load products from the API server.')
+          setFilteredProducts([])
+          setTotalCatalogCount(0)
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -110,7 +110,7 @@ export function Shop() {
 
     fetchProducts()
     return () => controller.abort()
-  }, [activeCategory, activeBrand, activeSort, searchQuery, maxPrice, reloadTick])
+  }, [activeCategory, activeBrand, activeSort, searchQuery, maxPrice])
 
   const updateParam = (key, value) => {
     const next = new URLSearchParams(searchParams)
@@ -169,35 +169,6 @@ export function Shop() {
                 }`}
               >
                 {cat}
-              </button>
-            )
-          })}
-        </div>
-      </div>
-
-      {/* Brand Filter */}
-      <div>
-        <h3 className="text-[11px] font-semibold uppercase tracking-[0.22em] text-white mb-3">
-          Label / Brand
-        </h3>
-        <div className="flex flex-col gap-1.5">
-          {['All', ...allFilterBrands].map((brand) => {
-            const isSelected = activeBrand.toLowerCase() === brand.toLowerCase()
-            return (
-              <button
-                key={brand}
-                type="button"
-                onClick={() => {
-                  updateParam('brand', brand)
-                  onSelect?.()
-                }}
-                className={`text-left px-3 py-2 text-xs tracking-wide transition-colors border ${
-                  isSelected
-                    ? 'bg-white text-[#050505] border-white font-medium'
-                    : 'bg-transparent text-[#A5A5A5] border-transparent hover:border-white/[0.12] hover:text-white'
-                }`}
-              >
-                {brand}
               </button>
             )
           })}
@@ -413,34 +384,34 @@ export function Shop() {
                   </div>
                 ))}
               </div>
-            ) : error ? (
-              <div className="py-20 text-center border border-white/[0.12] bg-[#0a0a0a] px-4">
-                <p className="text-lg font-medium text-white">{error}</p>
-                <p className="mt-2 text-sm text-[#A5A5A5]">
-                  Make sure the AERVÈ Express server is running on port 5000.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setReloadTick((t) => t + 1)}
-                  className="mt-6 px-6 py-3 bg-white text-[#050505] text-xs font-semibold uppercase tracking-[0.16em]"
-                >
-                  Retry
-                </button>
-              </div>
             ) : filteredProducts.length === 0 ? (
-              <div className="py-20 text-center border border-white/[0.12] bg-[#0a0a0a] px-4">
-                <p className="text-lg font-medium text-white">No matching pieces found</p>
-                <p className="mt-2 text-sm text-[#A5A5A5]">
-                  Adjust your category, label, or price filters to view more items.
-                </p>
-                <button
-                  type="button"
-                  onClick={clearAllFilters}
-                  className="mt-6 px-6 py-3 bg-white text-[#050505] text-xs font-semibold uppercase tracking-[0.16em]"
-                >
-                  Reset Filters
-                </button>
-              </div>
+              totalCatalogCount === 0 ? (
+                <EmptyCollectionState
+                  eyebrow={
+                    activeCategory !== 'All'
+                      ? `AERVÈ · ${activeCategory.toUpperCase()}`
+                      : 'AERVÈ ORIGINALS · UPCOMING DROP'
+                  }
+                  title="NEW DROP INCOMING"
+                  description="Our latest AERVÈ pieces are currently being prepared. Check back soon for the official release."
+                  actionLabel={activeCategory !== 'All' ? 'View All Categories' : 'Explore Our Story'}
+                  actionTo={activeCategory !== 'All' ? '/shop' : '/about'}
+                />
+              ) : (
+                <div className="py-20 text-center border border-white/[0.12] bg-[#0a0a0a] px-4">
+                  <p className="text-lg font-medium text-white">No matching pieces found</p>
+                  <p className="mt-2 text-sm text-[#A5A5A5]">
+                    Adjust your category, search, or price filters to view more items.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    className="mt-6 px-6 py-3 bg-white text-[#050505] text-xs font-semibold uppercase tracking-[0.16em]"
+                  >
+                    Reset Filters
+                  </button>
+                </div>
+              )
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 sm:gap-5">
                 {filteredProducts.map((product, idx) => (

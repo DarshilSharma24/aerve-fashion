@@ -7,12 +7,13 @@ import { MobileMenu } from './MobileMenu'
 import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
 import { useAuth } from '../context/AuthContext'
-import { products, formatINR } from '../data/products'
+import { formatINR } from '../data/products'
+import { apiFetch } from '../lib/api'
 
 const navItems = [
   { label: 'Home', to: '/' },
   { label: 'Shop', to: '/shop' },
-  { label: 'Brands', to: '/brands' },
+  { label: 'Originals', to: '/originals' },
   { label: 'About', to: '/about' },
   { label: 'Contact', to: '/contact' },
 ]
@@ -22,6 +23,7 @@ export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [catalogProducts, setCatalogProducts] = useState([])
 
   const { totalCount } = useCart()
   const { wishlistCount } = useWishlist()
@@ -40,10 +42,28 @@ export function Navbar() {
     setMobileOpen(false)
   }, [location.pathname, location.search])
 
+  useEffect(() => {
+    if (!searchOpen) return
+    let active = true
+    apiFetch('/api/products')
+      .then((res) => (res.ok ? res.json() : { products: [] }))
+      .then((data) => {
+        if (active) {
+          setCatalogProducts(Array.isArray(data.products) ? data.products : [])
+        }
+      })
+      .catch(() => {
+        if (active) setCatalogProducts([])
+      })
+    return () => {
+      active = false
+    }
+  }, [searchOpen])
+
   const searchResults = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return products.slice(0, 4)
-    return products
+    if (!q) return catalogProducts.slice(0, 4)
+    return catalogProducts
       .filter(
         (p) =>
           p.name.toLowerCase().includes(q) ||
@@ -51,7 +71,7 @@ export function Navbar() {
           p.brand.toLowerCase().includes(q)
       )
       .slice(0, 6)
-  }, [query])
+  }, [query, catalogProducts])
 
   const handleSearchSubmit = (e) => {
     e.preventDefault()
@@ -106,7 +126,7 @@ export function Navbar() {
             ))}
           </nav>
 
-          {/* Right: Search, Account, Wishlist (subtle), Bag */}
+          {/* Right: Search, Account, Wishlist, Bag */}
           <div className="flex items-center gap-3 sm:gap-5">
             <button
               type="button"
@@ -203,7 +223,7 @@ export function Navbar() {
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search oversized tees, hoodies, Levi's, jackets..."
+                  placeholder="Search oversized tees, shirts, hoodies, jackets, trousers..."
                   className="w-full bg-transparent text-white placeholder-[#666] text-base focus:outline-none py-2"
                 />
                 {query && (
@@ -218,11 +238,20 @@ export function Navbar() {
 
               <div className="mt-6">
                 <p className="text-[10px] uppercase tracking-[0.2em] text-[#A5A5A5] mb-3">
-                  {query.trim() ? 'Matching Pieces' : 'Trending Essentials'}
+                  {query.trim() ? 'Matching Pieces' : 'AERVÈ Originals'}
                 </p>
-                {searchResults.length === 0 ? (
+                {catalogProducts.length === 0 ? (
+                  <div className="py-8 text-center border border-white/[0.08] bg-[#0a0a0a] px-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.2em] text-white">
+                      NEW DROP INCOMING
+                    </p>
+                    <p className="mt-1.5 text-xs text-[#A5A5A5]">
+                      Our latest AERVÈ pieces are currently being prepared. Check back soon for the official release.
+                    </p>
+                  </div>
+                ) : searchResults.length === 0 ? (
                   <p className="text-sm text-[#A5A5A5] py-6 text-center">
-                    No pieces matched "{query}". Try "Tee", "Hoodie", or "Levi's".
+                    No pieces matched &ldquo;{query}&rdquo;. Try &ldquo;Tee&rdquo;, &ldquo;Hoodie&rdquo;, or &ldquo;Jacket&rdquo;.
                   </p>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -257,7 +286,6 @@ export function Navbar() {
           </motion.div>
         )}
       </AnimatePresence>
-
     </>
   )
 }

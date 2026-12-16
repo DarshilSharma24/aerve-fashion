@@ -80,7 +80,7 @@ export function Contact() {
               Design Studio
             </h2>
             <p className="mt-2 text-sm text-[#A5A5A5]">
-              AERVÈ Menswear Studio · Curated Contemporary Edit
+              AERVÈ Menswear Studio · Originals &amp; Essentials
             </p>
           </div>
         </div>

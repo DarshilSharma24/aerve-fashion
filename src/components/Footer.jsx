@@ -8,9 +8,9 @@ const infoModalContent = {
   faqs: {
     title: 'Frequently Asked Questions',
     body: [
-      'What is AERVÈ? AERVÈ is a contemporary Gen-Z menswear destination bringing together original in-house streetwear silhouettes and curated iconic labels.',
+      'What is AERVÈ? AERVÈ is a contemporary Gen-Z menswear house creating original heavyweight streetwear silhouettes and minimal everyday essentials.',
       'How do oversized fits run? Our AERVÈ Originals tees and hoodies are engineered with an intentional boxy drop-shoulder drape. Take your usual size for the intended relaxed fit, or size down once for a closer profile.',
-      'Is this a live checkout store? This current release is a frontend showcase preview with local cart and wishlist persistence.',
+      'When do new drops release? Upcoming AERVÈ capsules are announced via our private dispatch newsletter ahead of public release.',
     ],
   },
   shipping: {
@@ -18,7 +18,7 @@ const infoModalContent = {
     body: [
       'Standard pan-India dispatch takes 3–5 business days from confirmation.',
       'All garments undergo a quality inspection and are packed in minimal recyclable matte black garment sleeves.',
-      'Tracking details are provided upon dispatch once backend order processing is connected.',
+      'Complimentary shipping applies on orders of ₹2,999 and above.',
     ],
   },
   returns: {
@@ -31,15 +31,15 @@ const infoModalContent = {
   privacy: {
     title: 'Privacy Policy',
     body: [
-      'This frontend preview stores cart items and wishlist selections exclusively inside your browser localStorage.',
-      'No personal data, payment credentials, or analytics profiles are transmitted to external servers.',
+      'Account profiles, saved delivery addresses, and order records are stored securely for your AERVÈ shopping experience.',
+      'Session authentication uses encrypted JWT tokens and HTTP-only cookies.',
     ],
   },
   terms: {
     title: 'Terms & Conditions',
     body: [
-      'All product names, pricing in INR, and editorial collections displayed on AERVÈ are curated demonstration catalog entries.',
-      'Curated third-party labels shown reflect editorial styling categories without implying formal brand sponsorship.',
+      'All garments, designs, and collections displayed on AERVÈ are exclusive in-house AERVÈ Originals releases.',
+      'All prices are listed in INR inclusive of applicable taxes.',
     ],
   },
 }
@@ -81,7 +81,7 @@ export function Footer() {
                 WEAR BETTER. LIVE BOLDER.
               </p>
               <p className="mt-3 text-xs sm:text-sm text-[#7e7e7e] max-w-sm leading-relaxed">
-                Contemporary menswear, heavyweight streetwear essentials, and curated global labels presented through a restrained monochrome lens.
+                Contemporary menswear, heavyweight streetwear essentials, and original studio silhouettes crafted exclusively by AERVÈ.
               </p>
             </div>
 

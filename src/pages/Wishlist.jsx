@@ -40,7 +40,7 @@ export function Wishlist() {
             <Heart className="w-8 h-8 text-[#A5A5A5] mx-auto mb-4 stroke-[1.4]" />
             <h2 className="text-xl font-medium text-white">Sign in to view your wishlist</h2>
             <p className="mt-2 text-sm text-[#A5A5A5] max-w-md mx-auto">
-              Save your favourite oversized tees, hoodies, and curated labels to your AERVÈ account.
+              Save your favourite AERVÈ Originals tees, hoodies, jackets, and trousers to your account.
             </p>
             <button
               type="button"
@@ -60,7 +60,7 @@ export function Wishlist() {
             <Heart className="w-8 h-8 text-[#A5A5A5] mx-auto mb-4 stroke-[1.4]" />
             <h2 className="text-xl font-medium text-white">Your wishlist is empty</h2>
             <p className="mt-2 text-sm text-[#A5A5A5] max-w-md mx-auto">
-              Save your favourite oversized tees, hoodies, and curated labels here while you browse.
+              Save your favourite AERVÈ Originals tees, hoodies, jackets, and trousers here while you browse.
             </p>
             <Link
               to="/shop"

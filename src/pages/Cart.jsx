@@ -59,7 +59,7 @@ export function Cart() {
             <ShoppingBag className="w-8 h-8 text-[#A5A5A5] mx-auto mb-4 stroke-[1.4]" />
             <h2 className="text-xl font-medium text-white">Your shopping bag is empty</h2>
             <p className="mt-2 text-sm text-[#A5A5A5] max-w-md mx-auto">
-              Discover AERVÈ Originals and curated essentials from H&amp;M, Levi&apos;s, and M&amp;S.
+              Discover AERVÈ Originals and signature monochrome streetwear essentials.
             </p>
             <Link
               to="/shop"

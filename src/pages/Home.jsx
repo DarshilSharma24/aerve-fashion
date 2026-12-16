@@ -1,17 +1,47 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Hero } from '../components/Hero'
-import { BrandStrip } from '../components/BrandStrip'
 import { FeatureStrip } from '../components/FeatureStrip'
 import { CategoryGrid } from '../components/CategoryGrid'
 import { ProductSection } from '../components/ProductSection'
 import { OriginalsSection } from '../components/OriginalsSection'
-import { CuratedBrandsSection } from '../components/CuratedBrandsSection'
 import { Newsletter } from '../components/Newsletter'
-import { products } from '../data/products'
+import { apiFetch } from '../lib/api'
 
 export function Home() {
-  const newArrivals = products.filter((p) => p.isNew).slice(0, 4)
+  const [newArrivals, setNewArrivals] = useState([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadLatestDrop() {
+      setLoading(true)
+      try {
+        const res = await apiFetch('/api/products?sort=newest', {
+          signal: controller.signal,
+        })
+        if (res.ok) {
+          const data = await res.json()
+          const list = Array.isArray(data.products) ? data.products : []
+          setNewArrivals(list.slice(0, 4))
+        } else {
+          setNewArrivals([])
+        }
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setNewArrivals([])
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
+      }
+    }
+
+    loadLatestDrop()
+    return () => controller.abort()
+  }, [])
 
   return (
     <motion.div
@@ -21,18 +51,17 @@ export function Home() {
       transition={{ duration: 0.35 }}
     >
       <Hero />
-      <BrandStrip />
       <FeatureStrip />
       <CategoryGrid />
       <ProductSection
         title="THE LATEST DROP"
         subtitle="Fresh fits. New energy."
         products={newArrivals}
+        loading={loading}
         viewAllTo="/shop?sort=newest"
         viewAllLabel="VIEW ALL"
       />
       <OriginalsSection />
-      <CuratedBrandsSection />
       <Newsletter />
     </motion.div>
   )

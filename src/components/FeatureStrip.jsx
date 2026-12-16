@@ -5,12 +5,12 @@ const features = [
   {
     icon: Gem,
     title: 'Premium Quality',
-    subtitle: 'Carefully selected pieces',
+    subtitle: 'Heavyweight studio fabrics',
   },
   {
     icon: Sparkles,
-    title: 'Curated Fashion',
-    subtitle: 'Styles for every occasion',
+    title: 'Original Designs',
+    subtitle: 'In-house AERVÈ silhouettes',
   },
   {
     icon: ShieldCheck,

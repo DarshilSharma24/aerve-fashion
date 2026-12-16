@@ -27,7 +27,7 @@ export function About() {
               Built for the next generation of minimal, confident menswear.
             </h1>
             <p className="mt-6 text-sm sm:text-base text-[#A5A5A5] leading-relaxed max-w-xl">
-              AERVÈ was conceived around a simple frustration: finding heavyweight, well-proportioned streetwear alongside clean everyday staples shouldn&apos;t feel cluttered, loud, or disposable. We pair our own original studio silhouettes with curated pieces from iconic global labels in one quiet, monochrome destination.
+              AERVÈ was conceived around a simple frustration: finding heavyweight, well-proportioned streetwear and clean everyday staples shouldn&apos;t feel cluttered, loud, or disposable. Every silhouette is designed in-house around quiet confidence and monochrome versatility.
             </p>
           </div>
 
@@ -69,10 +69,10 @@ export function About() {
           <div className="bg-[#101010] border border-white/[0.12] p-7">
             <span className="text-xs font-mono text-[#A5A5A5]">03</span>
             <h2 className="mt-4 text-lg font-medium text-white uppercase tracking-wide">
-              Curated Curation
+              In-House Craft
             </h2>
             <p className="mt-3 text-sm text-[#A5A5A5] leading-relaxed">
-              Alongside our original printed capsules, we edit the strongest monochrome essentials from iconic labels so building a cohesive rotation takes minutes.
+              Every AERVÈ release is developed exclusively in limited studio batches—combining minimal editorial graphics with timeless daily silhouettes.
             </p>
           </div>
         </div>
