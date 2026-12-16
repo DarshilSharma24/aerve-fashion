@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import { PrismaClient } from '@prisma/client'
+import { HOODIE_COLOR_CATALOG } from '../src/utils/colorPalette.js'
 
 const prisma = new PrismaClient()
 
@@ -54,11 +55,9 @@ const seedCoupons = [
   },
 ]
 
-const COLOR_CODES = {
-  'Obsidian Black': 'OBSBLA',
-  'Sky Blue': 'SKYBLU',
-  'Midnight Navy': 'MDTNVY',
-}
+const COLOR_CODES = Object.fromEntries(
+  HOODIE_COLOR_CATALOG.map((item) => [item.name, item.skuCode])
+)
 
 const SIZE_STOCK_MAP = {
   S: 8,
@@ -80,16 +79,9 @@ const seedProducts = [
     isNew: true,
     isOriginal: true,
     sizes: ['S', 'M', 'L', 'XL'],
-    colors: ['Obsidian Black', 'Sky Blue', 'Midnight Navy'],
-    image: '/products/aerve-hoodie-01/front-black.jpg',
-    gallery: [
-      '/products/aerve-hoodie-01/front-black.jpg',
-      '/products/aerve-hoodie-01/back-black.jpg',
-      '/products/aerve-hoodie-01/default.jpg',
-      '/products/aerve-hoodie-01/back-sky.jpg',
-      '/products/aerve-hoodie-01/front-navy.jpg',
-      '/products/aerve-hoodie-01/back-navy.jpg',
-    ],
+    colors: HOODIE_COLOR_CATALOG.map((c) => c.name),
+    image: HOODIE_COLOR_CATALOG[0].front,
+    gallery: HOODIE_COLOR_CATALOG.flatMap((c) => [c.front, c.back]),
     description:
       'Engineered from 460 GSM heavyweight brushed French terry cotton with a boxy drop-shoulder silhouette. Features the signature AERVÈ "कर्म KARO कांड NAHI!" chest emblem and bold back typographic print, finished with a double-lined hood and structured rib-knit cuffs.',
     fabric: '460 GSM 100% Combed Ring-Spun French Terry Cotton',

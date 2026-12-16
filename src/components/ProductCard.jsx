@@ -1,21 +1,33 @@
 import React, { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Heart, Plus, Check, Zap } from 'lucide-react'
+import { Heart, Plus, Check, Zap, ChevronLeft, ChevronRight } from 'lucide-react'
 import { formatINR } from '../data/products'
 import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
+import { resolveProductColorOptions } from '../utils/colorPalette'
 
 export function ProductCard({ product, index = 0 }) {
   const { handleCartIntent } = useCart()
   const { isWishlisted, toggleWishlist } = useWishlist()
 
-  const colorList = product.colors?.length ? product.colors : ['Obsidian Black']
-  const [selectedColor, setSelectedColor] = useState(colorList[0])
+  const colorOptions = useMemo(() => resolveProductColorOptions(product), [product])
+  const colorList = colorOptions.map((c) => c.name)
+  const [selectedColor, setSelectedColor] = useState(colorList[0] || 'Obsidian Black')
+  const [cardViewIndex, setCardViewIndex] = useState(0)
   const [selectedSize, setSelectedSize] = useState(
     product.sizes?.[1] || product.sizes?.[0] || 'L'
   )
   const [justAdded, setJustAdded] = useState(false)
+
+  const activeColorOption = useMemo(
+    () => colorOptions.find((c) => c.name === selectedColor) || colorOptions[0] || null,
+    [colorOptions, selectedColor]
+  )
+
+  const cardImages = activeColorOption?.images?.length ? activeColorOption.images : [product.image]
+  const safeCardViewIndex = cardViewIndex < cardImages.length ? cardViewIndex : 0
+  const displayedImage = cardImages[safeCardViewIndex] || product.image
 
   const activeVariant = useMemo(() => {
     if (!product.variants?.length) return null
@@ -84,12 +96,41 @@ export function ProductCard({ product, index = 0 }) {
       <div className="relative aspect-[3/4] overflow-hidden bg-[#171717]">
         <Link to={`/product/${product.id}`} className="block w-full h-full">
           <img
-            src={product.image}
-            alt={product.name}
+            src={displayedImage}
+            alt={`${product.name} — ${selectedColor}`}
             loading="lazy"
             className="w-full h-full object-cover object-top grayscale-[12%] contrast-[1.04] group-hover:scale-105 transition-transform duration-700 ease-out"
           />
         </Link>
+
+        {cardImages.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setCardViewIndex((prev) => (prev - 1 + cardImages.length) % cardImages.length)
+              }}
+              aria-label={`Previous view for ${product.name}`}
+              className="hidden sm:flex opacity-0 group-hover:opacity-100 absolute left-2 top-1/2 -translate-y-1/2 w-7 h-7 items-center justify-center bg-[#050505]/75 backdrop-blur-sm border border-white/[0.18] text-white hover:bg-white hover:text-[#050505] transition-all"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setCardViewIndex((prev) => (prev + 1) % cardImages.length)
+              }}
+              aria-label={`Next view for ${product.name}`}
+              className="hidden sm:flex opacity-0 group-hover:opacity-100 absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 items-center justify-center bg-[#050505]/75 backdrop-blur-sm border border-white/[0.18] text-white hover:bg-white hover:text-[#050505] transition-all"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </>
+        )}
 
         {/* Top Badges & Wishlist */}
         <div className="absolute top-2.5 left-2.5 right-2.5 sm:top-3 sm:left-3 sm:right-3 flex items-start justify-between pointer-events-none">
@@ -177,22 +218,39 @@ export function ProductCard({ product, index = 0 }) {
             </h3>
           </Link>
 
-          {colorList.length > 1 && (
-            <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Select color">
-              {colorList.map((color) => (
-                <button
-                  key={color}
-                  type="button"
-                  onClick={() => setSelectedColor(color)}
-                  className={`px-1.5 py-0.5 text-[9px] tracking-wide border transition-colors ${
-                    selectedColor === color
-                      ? 'border-white/70 text-white bg-white/10'
-                      : 'border-white/[0.1] text-[#8f8f8f] hover:text-white'
-                  }`}
-                >
-                  {color}
-                </button>
-              ))}
+          {colorOptions.length > 1 && (
+            <div className="mt-2.5 space-y-1.5" role="group" aria-label="Select color">
+              <div className="flex items-center justify-between text-[10px] text-[#A5A5A5]">
+                <span className="truncate">{selectedColor}</span>
+                <span className="font-mono text-[#777] shrink-0">{colorOptions.length} colors</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {colorOptions.map((option) => {
+                  const isSelected = selectedColor === option.name
+                  return (
+                    <button
+                      key={option.name}
+                      type="button"
+                      onClick={() => {
+                        setSelectedColor(option.name)
+                        setCardViewIndex(0)
+                      }}
+                      title={option.name}
+                      aria-label={`Select color ${option.name}`}
+                      className={`w-4 h-4 rounded-full p-[1.5px] border transition-all ${
+                        isSelected
+                          ? 'border-white scale-110'
+                          : 'border-white/25 hover:border-white/70'
+                      }`}
+                    >
+                      <span
+                        className="block w-full h-full rounded-full border border-white/10"
+                        style={{ backgroundColor: option.hex }}
+                      />
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           )}
         </div>

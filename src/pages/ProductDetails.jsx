@@ -1,12 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ArrowLeft, Check, Heart, Minus, Plus, Ruler, ShieldCheck, Zap } from 'lucide-react'
+import {
+  ArrowLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Heart,
+  Minus,
+  Plus,
+  Ruler,
+  ShieldCheck,
+  Zap,
+} from 'lucide-react'
 import { formatINR } from '../data/products'
 import { apiFetch } from '../lib/api'
 import { useCart } from '../context/CartContext'
 import { useWishlist } from '../context/WishlistContext'
 import { ProductCard } from '../components/ProductCard'
+import { resolveProductColorOptions } from '../utils/colorPalette'
 
 export function ProductDetails() {
   const { id } = useParams()
@@ -15,7 +27,7 @@ export function ProductDetails() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
-  const [activeImage, setActiveImage] = useState('')
+  const [viewIndex, setViewIndex] = useState(0)
   const [selectedSize, setSelectedSize] = useState('')
   const [selectedColor, setSelectedColor] = useState('')
   const [quantity, setQuantity] = useState(1)
@@ -46,13 +58,13 @@ export function ProductDetails() {
         setProduct(loaded)
         setRelated(Array.isArray(data.related) ? data.related : [])
 
-        const nextGallery = loaded.gallery?.length ? loaded.gallery : [loaded.image]
-        setActiveImage(nextGallery[0])
-        const defaultColor = loaded.colors?.[0] || 'Obsidian Black'
+        const options = resolveProductColorOptions(loaded)
+        const defaultColor = options[0]?.name || loaded.colors?.[0] || 'Obsidian Black'
         const firstInStockVariant = loaded.variants?.find(
           (v) => v.color === defaultColor && v.stock > 0
         )
         setSelectedColor(defaultColor)
+        setViewIndex(0)
         setSelectedSize(
           loaded.sizes?.[1] || firstInStockVariant?.size || loaded.sizes?.[0] || 'L'
         )
@@ -72,6 +84,38 @@ export function ProductDetails() {
     fetchProduct()
     return () => controller.abort()
   }, [id])
+
+  const colorOptions = useMemo(() => resolveProductColorOptions(product), [product])
+
+  const activeColorOption = useMemo(() => {
+    if (!colorOptions.length) return null
+    return colorOptions.find((c) => c.name === selectedColor) || colorOptions[0]
+  }, [colorOptions, selectedColor])
+
+  const colorLockedImages = useMemo(() => {
+    const imgs = activeColorOption?.images?.filter(Boolean) || []
+    if (imgs.length > 0) return imgs.slice(0, 2)
+    return product?.image ? [product.image] : []
+  }, [activeColorOption, product])
+
+  const safeViewIndex = viewIndex < colorLockedImages.length ? viewIndex : 0
+  const displayedImage = colorLockedImages[safeViewIndex] || product?.image || ''
+  const viewLabels = ['Front', 'Back']
+
+  const handleSelectColor = (colorName) => {
+    setSelectedColor(colorName)
+    setViewIndex(0)
+  }
+
+  const handlePrevView = () => {
+    if (colorLockedImages.length <= 1) return
+    setViewIndex((prev) => (prev - 1 + colorLockedImages.length) % colorLockedImages.length)
+  }
+
+  const handleNextView = () => {
+    if (colorLockedImages.length <= 1) return
+    setViewIndex((prev) => (prev + 1) % colorLockedImages.length)
+  }
 
   const activeVariant = useMemo(() => {
     if (!product?.variants?.length) return null
@@ -144,8 +188,6 @@ export function ProductDetails() {
     )
   }
 
-  const gallery = product.gallery?.length ? product.gallery : [product.image]
-  const colorList = product.colors?.length ? product.colors : ['Obsidian Black']
   const wishlisted = isWishlisted(product.id)
 
   const handleAdd = async () => {
@@ -204,37 +246,87 @@ export function ProductDetails() {
 
         {/* Main 2-Col Product Stage */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14">
-          {/* Left: Gallery */}
+          {/* Left: Color-Locked Front/Back Gallery */}
           <div className="lg:col-span-7 flex flex-col-reverse sm:flex-row gap-4">
             <div className="flex sm:flex-col gap-3 overflow-x-auto sm:overflow-visible sm:w-20 shrink-0">
-              {gallery.map((imgUrl, idx) => (
+              {colorLockedImages.map((imgUrl, idx) => (
                 <button
-                  key={`${imgUrl}-${idx}`}
+                  key={`${selectedColor}-${idx}`}
                   type="button"
-                  onClick={() => setActiveImage(imgUrl)}
-                  className={`w-16 sm:w-full aspect-[3/4] bg-[#171717] border transition-colors overflow-hidden shrink-0 ${
-                    activeImage === imgUrl ? 'border-white' : 'border-white/[0.12] opacity-60 hover:opacity-100'
+                  onClick={() => setViewIndex(idx)}
+                  className={`relative w-20 sm:w-full aspect-[3/4] bg-[#171717] border transition-colors overflow-hidden shrink-0 ${
+                    safeViewIndex === idx
+                      ? 'border-white opacity-100'
+                      : 'border-white/[0.12] opacity-55 hover:opacity-100'
                   }`}
                 >
                   <img
                     src={imgUrl}
-                    alt={`${product.name} view ${idx + 1}`}
+                    alt={`${product.name} ${selectedColor} ${viewLabels[idx] || `View ${idx + 1}`}`}
                     className="w-full h-full object-cover object-top"
                   />
+                  <span className="absolute inset-x-0 bottom-0 py-0.5 bg-[#050505]/80 text-[9px] font-mono uppercase tracking-[0.16em] text-white text-center">
+                    {viewLabels[idx] || `View ${idx + 1}`}
+                  </span>
                 </button>
               ))}
             </div>
 
-            <div className="flex-1 aspect-[3/4] bg-[#171717] border border-white/[0.12] overflow-hidden">
+            <div className="relative flex-1 aspect-[3/4] bg-[#171717] border border-white/[0.12] overflow-hidden group">
               <motion.img
-                key={activeImage || product.image}
-                initial={{ opacity: 0.5, scale: 1.02 }}
+                key={`${selectedColor}-${safeViewIndex}-${displayedImage}`}
+                initial={{ opacity: 0.55, scale: 1.015 }}
                 animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.4 }}
-                src={activeImage || product.image}
-                alt={product.name}
-                className="w-full h-full object-cover object-top"
+                transition={{ duration: 0.3 }}
+                src={displayedImage}
+                alt={`${product.name} — ${selectedColor} (${viewLabels[safeViewIndex] || 'Front'})`}
+                className="w-full h-full object-cover object-top select-none"
               />
+
+              {colorLockedImages.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handlePrevView}
+                    aria-label="Previous angle (Front / Back)"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center bg-[#050505]/75 backdrop-blur-sm border border-white/[0.2] text-white hover:bg-white hover:text-[#050505] transition-colors shadow-lg"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleNextView}
+                    aria-label="Next angle (Front / Back)"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center bg-[#050505]/75 backdrop-blur-sm border border-white/[0.2] text-white hover:bg-white hover:text-[#050505] transition-colors shadow-lg"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+
+                  <div className="absolute inset-x-0 bottom-3.5 flex items-center justify-center pointer-events-none">
+                    <div className="pointer-events-auto inline-flex items-center gap-3 px-3.5 py-1.5 bg-[#050505]/80 backdrop-blur-sm border border-white/[0.16]">
+                      <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-white">
+                        {viewLabels[safeViewIndex] || `View ${safeViewIndex + 1}`}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {colorLockedImages.map((_, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setViewIndex(idx)}
+                            aria-label={`Show ${viewLabels[idx] || `view ${idx + 1}`}`}
+                            className={`h-1.5 transition-all ${
+                              safeViewIndex === idx
+                                ? 'w-4 bg-white'
+                                : 'w-1.5 bg-white/35 hover:bg-white/65'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -271,24 +363,39 @@ export function ProductDetails() {
 
             {/* Color Selector */}
             <div className="mt-6">
-              <span className="block text-xs uppercase tracking-[0.18em] text-white font-medium mb-2.5">
-                Select Color — <span className="text-[#A5A5A5]">{selectedColor}</span>
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {colorList.map((color) => (
-                  <button
-                    key={color}
-                    type="button"
-                    onClick={() => setSelectedColor(color)}
-                    className={`px-3.5 py-2 text-xs border transition-colors ${
-                      selectedColor === color
-                        ? 'bg-white text-[#050505] border-white font-semibold'
-                        : 'bg-[#101010] text-white border-white/[0.14] hover:border-white/50'
-                    }`}
-                  >
-                    {color}
-                  </button>
-                ))}
+              <div className="flex items-center justify-between mb-3">
+                <span className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.18em] text-white font-medium">
+                  <span>Color —</span>
+                  <span className="text-[#A5A5A5]">{selectedColor}</span>
+                </span>
+                <span className="text-[11px] font-mono text-[#7e7e7e]">
+                  {colorOptions.length} {colorOptions.length === 1 ? 'Shade' : 'Shades'}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2.5" role="group" aria-label="Select hoodie color">
+                {colorOptions.map((option) => {
+                  const isSelected = selectedColor === option.name
+                  return (
+                    <button
+                      key={option.name}
+                      type="button"
+                      onClick={() => handleSelectColor(option.name)}
+                      title={option.name}
+                      aria-label={`Color: ${option.name}`}
+                      aria-pressed={isSelected}
+                      className={`group relative w-8 h-8 rounded-full p-0.5 border transition-all ${
+                        isSelected
+                          ? 'border-white scale-110 ring-1 ring-white/40'
+                          : 'border-white/25 hover:border-white/70'
+                      }`}
+                    >
+                      <span
+                        className="block w-full h-full rounded-full border border-white/15"
+                        style={{ backgroundColor: option.hex }}
+                      />
+                    </button>
+                  )
+                })}
               </div>
             </div>
 
